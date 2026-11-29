@@ -1,0 +1,22 @@
+# Byte-compiled / cache
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+
+# Build / packaging artifacts
+build/
+dist/
+*.spec
+!HexDioramaCreator.spec  # the committed PyInstaller spec is a deliverable
+
+# Test artifacts
+*.stl
+exports/sample_project.hexdio
+/tmp/
+/exports/
+
+# Note: uv.lock IS committed (reproducible builds) — do not ignore it.
