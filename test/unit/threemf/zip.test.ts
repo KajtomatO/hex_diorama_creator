@@ -120,15 +120,18 @@ describe('CRC-32', () => {
   });
 
   it('an entry whose stored data was altered fails its CRC check', () => {
-    // Stored (level 0), so flipping a content byte inflates fine and only the CRC can tell.
-    const bytes = zipSync({ 'a.txt': strToU8('hello world, hello world') }, { level: 0 });
-    const at = bytes.indexOf('w'.charCodeAt(0));
+    // Stored (level 0), so flipping a content byte inflates fine and only the CRC can tell. The byte is found
+    // inside the stored text: the headers hold a DOS date and time, any byte of which may equal the one sought.
+    const text = 'hello world, hello world';
+    const bytes = zipSync({ 'a.txt': [strToU8(text), { mtime: new Date(2020, 0, 1) }] }, { level: 0 });
+    const at = Buffer.from(bytes).indexOf(text) + text.indexOf('w');
+    expect(at).toBeGreaterThan(30); // past the local header
     const broken = bytes.slice();
     broken[at] = 'W'.charCodeAt(0);
     const e = zipError(() => readZip(broken));
     expect(e.kind).toBe('damaged');
     expect(e.message).toMatch(/CRC/);
-    expect(readZip(bytes).get('a.txt')).toEqual(strToU8('hello world, hello world'));
+    expect(readZip(bytes).get('a.txt')).toEqual(strToU8(text));
   });
 
   it('every entry of both PrusaSlicer files passes', () => {

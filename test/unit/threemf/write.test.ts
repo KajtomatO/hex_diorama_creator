@@ -250,9 +250,11 @@ describe('modes and warnings (D7, D25, D27, D28)', () => {
   });
 
   it('D28: a template whose entries fail to unpack falls back to standalone and says so', () => {
-    const t = zipSync({ 'Metadata/Slic3r_PE.config': strToU8('; printer\n'), '3D/3dmodel.model': strToU8('<model/>') }, { level: 0 });
+    const mtime = new Date(2020, 0, 1);
+    const t = zipSync({ 'Metadata/Slic3r_PE.config': [strToU8('; printer\n'), { mtime }], '3D/3dmodel.model': [strToU8('<model/>'), { mtime }] }, { level: 0 });
     const broken = t.slice();
-    broken[t.indexOf('p'.charCodeAt(0))] = 'P'.charCodeAt(0); // stored data altered: CRC mismatch
+    // Stored data altered, so it unpacks but fails its CRC. Found by the stored text, as a header byte may be a "p" too.
+    broken[Buffer.from(t).indexOf('; printer') + 2] = 'P'.charCodeAt(0);
     const out = writeThreeMf(importedProject(), { template: { bytes: broken, fileName: 'crc.3mf' } });
     expect(out.summary.mode).toBe('standalone');
     expect(out.summary.warnings).toEqual([expect.stringMatching(/^crc\.3mf could not be read as a template \(.*CRC/)]);
