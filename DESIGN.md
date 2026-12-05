@@ -89,14 +89,20 @@ such as PrusaSlicer.
 Presentation   GUI shell (menus, panels, dialogs, status bar)   3D viewport (render + picking)
      │                         │                                        │
 Application    Session (current project, active tool/color)   Editing engine (undo stack, selection, strokes)
+and I/O        Project file (JSON)   STL exporter   3MF exporter   3MF color importer
      │
 Domain         Project model (grid, parameters, palette, levels, color refs)   Geometry builder (model → meshes)
-     │
-I/O            Project file (JSON)   STL exporter   3MF exporter   3MF color importer
 ```
 
-**[DEC] Dependencies point downward only.** The domain layer imports no GUI or rendering
-code. *Why:* geometry and model logic stay unit-testable and reusable (CLI/batch export).
+**[DEC] Dependencies point downward only.** The shell calls the application layer and
+I/O; both use the domain; the domain imports nothing above it and no GUI or rendering
+code. Inside the domain the geometry builder reads the project model, never the reverse.
+*Why:* geometry and model logic stay unit-testable and reusable (CLI/batch export).
+
+*[IMPL] One exception in the current code: "import colors from 3MF" lives in I/O but
+builds editing commands and pushes them on the session's undo stack, so I/O reaches up
+into the application layer. A rewrite should keep the reader pure (file → list of colors)
+and put the palette merge in the application layer (§13.1).*
 
 **[DEC] The model is the single source of truth.** Meshes, the picking lookup, and undo
 history are derived and never saved. *Why:* makes undo, incremental rebuild, and
@@ -112,6 +118,10 @@ system.** An event carries a kind and the affected cells:
 | `PARAMETERS` | parameter name | rebuild the whole display mesh; refresh settings fields |
 
 Every mutator emits exactly one event.
+
+A project rename, as proposed in §13.1, fits none of the three kinds. A rewrite that adds
+it needs a fourth kind (for example `METADATA`, carrying nothing), consumed by the title
+bar.
 
 *[IMPL] Each mutator also sets a `dirty` flag on the project, which only save/load clear.
 The UI ignores that flag and uses the undo-stack state instead (§6.1); the two disagree
@@ -149,11 +159,14 @@ mesh from the model on demand.
 
 Validation (reject the change and keep the old values):
 
-1. every value `> 0`;
+1. every value is a finite number `> 0`;
 2. `groove_width_mm < hex_width_mm`;
 3. `groove_depth_mm < plate_min_thickness_mm` (so the plate stays solid).
 
 The parameter set is immutable; changing one field builds and validates a whole new set.
+
+*[IMPL] The current check only rejects `value <= 0`, so `NaN` and `Infinity` pass. The UI
+fields cannot produce them; a hand-edited file can (§9.1).*
 
 ### 4.3 Per-hex and global state
 
@@ -183,7 +196,9 @@ PaletteColor { id, rgb (0–255 each), name, source: "builtin" | "imported", imp
   never reused. *Why:* hex references survive reordering and editing.
 - **[DEC] Position 0 is "the default color".** Reordering changes the default.
 - `import_index` (imported colors only) = the extruder slot in the 3MF the color came
-  from. It pins that color's slot on export regardless of palette position.
+  from. In a template-mode export (§11.2) it pins that color's extruder regardless of
+  palette position. A standalone export uses it only to order the imported colors and
+  then numbers extruders consecutively.
 
 **References** stored on hexes and for the groove are integers:
 
@@ -290,6 +305,10 @@ cliff. The solid is unbroken below the channel. *Why:* this is what the user ask
 (R12) — one block with engraved outlines — and grooves stay visible even on a completely
 flat plate.
 
+Where a hex has no equal-level neighbour across an edge — on the outer border and on both
+sides of a cliff — only its own step is there, so the outline is `gw/2` wide (0.25 mm with
+the defaults), half the width of an interior channel.
+
 ### 5.4 Per-hex solid — export layout (25 vertices, 46 triangles)
 
 | Ring | Indices | XY | Z |
@@ -335,7 +354,10 @@ can spill down it.
 | lower wall | 12 | `[18+i, 24+i, 24+j]`, `[18+i, 24+j, 18+j]` | **wall** |
 | base fan | 4 | `[24, 24+k+1, 24+k]` for `k = 1…4` | **wall** |
 
-When `s = 0` the spill band is zero-height (degenerate triangles); that is allowed.
+When `s = 0` the spill band has zero height. When the spill reaches the base
+(`s ≥ z_groove`, so `z_band = 0`) the lower wall has zero height instead; `s` has no
+upper limit. Either way the triangles are degenerate, which is allowed in the display
+mesh. The colored export inherits these zero-area triangles (§11.1).
 
 ### 5.6 Two meshes, two strategies
 
@@ -380,7 +402,14 @@ Given the mesh bounding box: centre `c`, `r` = half the box diagonal, `D = 2.5 �
 | Front | `c + (0, −D, 0)` | +Z |
 | Iso | `c + (D/√3)·(1, −1, 1)` | +Z |
 
-All look at `c`. "Zoom to fit" reframes the model without changing direction.
+All look at `c`. The projection is perspective with a **30° vertical field of view**
+(VTK's default). "Zoom to fit" reframes the model without changing direction.
+
+*[IMPL] The presets do not fit the model to the view. At `D = 2.5 · r` a 30° view shows
+only `0.67 · r` above and below `c`, so Top cuts off about 4 mm at the top and bottom of
+the default 8×8 plate (68 mm tall) and Iso clips its near corner, until the user presses
+"Zoom to fit". With any other field of view the same `D` frames the model differently. A
+rewrite should define a preset as direction + up vector followed by a fit (§13.2).*
 
 ---
 
@@ -410,6 +439,9 @@ instead of inverse deltas:* lowering a level-0 hex is clamped, so "+1" would not
 Rules:
 
 - Duplicate cells in one command are collapsed (each hex captured once).
+- *[IMPL] A command that changes nothing is still pushed. Lowering a level-0 hex, or
+  painting a hex with the reference it already has, adds an undo step and marks the
+  project modified (§13.2).*
 - `ChangeParameter` validates when it is created; an invalid value never reaches the stack.
 - **Merging:** consecutive `ChangeParameter` on the same field, and consecutive
   `SetColorRgb` on the same color, merge into one undo step (so spinning a number box is
@@ -449,6 +481,10 @@ same drag are edited. A gesture that touches no hex adds no undo step. *Why:* in
 feedback, no accidental double-raise from wobbling over one hex, and one Ctrl+Z per
 gesture.
 
+*[IMPL] The tool, the paint target and the active color are read again for every hex of
+a stroke rather than fixed at press. The current UI offers no way to change them during a
+drag; a rewrite with keyboard shortcuts should fix all three at press.*
+
 Other tool rules:
 
 - Leaving the Select tool clears the selection.
@@ -465,10 +501,13 @@ Other tool rules:
 A set of cells; not part of the project file and not undoable.
 
 - **Box select:** project each hex's centroid (mean of its 31 display vertices, §5.5 — the
-  indexed layout, not a per-triangle GPU buffer) to screen
-  space; hexes whose projected centre lies inside the rectangle are picked. The rectangle
-  corners may come in any order. A press counts as a drag once the cursor moves more than
-  **4 px**.
+  indexed layout, not a per-triangle GPU buffer) to screen space. That centroid is the hex
+  centre in XY at `z = (7·z_top + 12·z_groove + 6·z_band) / 31`. Hexes whose projected
+  centre lies inside the rectangle (edges included) are picked. There is no occlusion
+  test, so hexes hidden behind higher terrain are picked too. The rectangle corners may
+  come in any order. A press counts as a drag once the cursor has moved more than
+  **4 px** horizontally or vertically from the press point. A port must skip centres that
+  lie behind the camera, whose projection is meaningless.
 - Group operations (each is one command over the whole selection; no-op when empty):
   Raise Selection (+1), Lower Selection (−1), Set Level… (integer 0–9999), Paint Selection
   (faces, with the active color), Clear Selection (`Esc`).
@@ -481,8 +520,8 @@ A set of cells; not part of the project file and not undoable.
 
 - Flat-shaded triangles colored per triangle from the face/groove/wall rules; no edge
   lines; no smoothing.
-- Vertical-gradient dark background (`#3a3f44` / `#23262a`), an axes gizmo, soft
-  multi-light rig.
+- Vertical-gradient dark background (`#23262a` at the top, `#3a3f44` at the bottom), an
+  axes gizmo, soft multi-light rig.
 - **Hover highlight:** all triangles of the hovered hex redrawn as a translucent overlay,
   `#ffd000` at 55% opacity.
 - **Selection highlight:** same technique, `#22d3ee` at 45% opacity.
@@ -516,8 +555,17 @@ needs a modifier or the middle button.** *Why:* R6 demands plain left/right clic
 raise/lower, and editing must never fight the camera. This is the main deliberate
 departure from PrusaSlicer's mouse scheme.
 
-View commands: Top, Iso, Front, Zoom to Fit, and four 90° steps — rotate left/right
-(azimuth ±90°) and tilt up/down (elevation ±90°).
+View commands: Top, Iso, Front, Zoom to Fit, and four 90° steps — rotate left/right and
+tilt up/down. Each step orbits the camera 90° about the look-at point, relative to the
+camera, not to the world:
+
+- rotate left / right turns the camera about its current up vector; "left" moves the
+  camera to its own right, so the model appears to turn left;
+- tilt up / down turns it about its current right vector ("up" lifts the camera over the
+  model) and then re-orthogonalises the up vector.
+
+After the Top preset (up = +Y) "rotate" therefore swings the camera down to a side view;
+it does not spin the plate about world Z.
 
 ---
 
@@ -574,7 +622,8 @@ describing its mouse behaviour.
 - Buttons: Add (color picker; default name is the `#RRGGBB` code), Remove (disabled when
   one color is left), Edit… (color picker; also on double-click), Rename…, ↑, ↓.
 - "Paint walls" checkbox.
-- "Groove → selected" button: makes the selected color the global groove color.
+- "Groove → selected" button: makes the selected color the global groove color (stored as
+  `DEFAULT` when that color is at position 0, as with painting).
 - The list rebuilds on every color change and keeps the selection by id.
 
 ### 8.6 Project Settings panel
@@ -589,7 +638,9 @@ describing its mouse behaviour.
 
 ### 8.7 Status bar and title
 
-- Left: `Hover: (col, row) · level N`, or `Hover: —`.
+- Left: `Hover: (col, row) · level N`, or `Hover: —`. *[IMPL] The readout is refreshed
+  only when the cursor enters another hex, so after an edit it keeps showing the old
+  level of the hex under the cursor (§13.2).*
 - Right: `Max height: X.X mm` (= `max level · hex height + plate thickness`), `N hexes`,
   and `Modified *` / `Saved`.
 - Window title: `{project name}{ *}{ — file name} — Hex Diorama Creator`.
@@ -604,7 +655,8 @@ describing its mouse behaviour.
 - Window size/position and panel layout are remembered between runs.
 - After a load that needed repairs, the warnings are listed in a message.
 - After export, a summary is shown: file name, triangle count, size X × Y × Z mm, and
-  volume in mm³ (STL) or color count (3MF).
+  volume in mm³ (STL) or color count (3MF). The 3MF summary ends with a note that depends
+  on the export mode (§11.1).
 
 ---
 
@@ -626,6 +678,7 @@ Pretty-printed JSON (2-space indent), UTF-8. Current `format_version` is **2**.
   },
   "palette": [
     { "id": 1, "rgb": "#3FA34D", "name": "Green", "source": "builtin" },
+    "... ids 2–10 omitted here ...",
     { "id": 11, "rgb": "#FFFFFF", "name": "Extruder 1", "source": "imported", "import_index": 0 }
   ],
   "groove_ref": 2,
@@ -639,29 +692,45 @@ Pretty-printed JSON (2-space indent), UTF-8. Current `format_version` is **2**.
 
 - Arrays are `[col][row]`. Colors are uppercase `#RRGGBB`. `import_index` is written only
   when present.
+- The example is abbreviated: the `"..."` strings stand for omitted entries, and rows are
+  shown on one line. A real file puts every array element on its own line and escapes
+  non-ASCII characters as `\uXXXX`; a reader must not depend on either.
 - **[DEC] JSON, human-readable.** *Why:* inspectable, diff-friendly, trivial to parse in
   any language — the web rewrite can read existing files unchanged.
 
 ### 9.1 Loading rules
 
 Fatal (refuse the file, with a message): unreadable; not JSON; top level not an object;
-`format_version` not 1 or 2; missing/invalid `grid`; missing/invalid `parameters`
-(including unknown parameter names and broken invariants); `levels` shape ≠ cols×rows.
+`format_version` not 1 or 2; missing/invalid `grid`; `parameters` missing, not an object,
+holding an unknown name or a string or `null` value, or breaking an invariant of §4.2;
+`levels` missing, or a rectangular array whose shape ≠ cols×rows.
 
 Repaired, with a warning per kind:
 
 | Problem | Repair |
 |---|---|
 | negative levels | clamp to 0 |
-| malformed palette entry | skip it |
+| malformed palette entry (not an object, no usable `id`, unparseable `rgb`, unknown `source`) | skip it |
 | palette missing or empty | use the starting palette |
-| `face_ref` / `wall_ref` wrong shape | all defaults (`DEFAULT` / `INHERIT`) |
-| a reference that is not a valid id / sentinel | default for that slot |
+| `face_ref` / `wall_ref` a rectangular array of the wrong shape | all defaults (`DEFAULT` / `INHERIT`) |
+| a numeric reference that is not a valid id / sentinel | default for that slot (`DEFAULT` for a face, `INHERIT` for a wall) |
 | invalid `groove_ref` | `DEFAULT` (silent) |
 | negative `groove_color_depth_mm` | 0 |
 
-Missing optional fields take defaults: name "Untitled", refs default, groove enabled,
-spill 0.5. After load the id counter continues from `max(id) + 1`, and the project is clean.
+Missing optional fields take these values, silently:
+
+| Missing | Value |
+|---|---|
+| `name` | "Untitled" |
+| a single parameter inside `parameters` | its §4.2 default (so `"parameters": {}` loads) |
+| `face_ref` / `wall_ref` | all `DEFAULT` / all `INHERIT` |
+| `groove_ref` | `DEFAULT` — not the new-project default of §4.3 (the second color) |
+| `groove_color_enabled` | true |
+| `groove_color_depth_mm` | 0.5 |
+| `name` / `source` of a palette entry | empty string / "builtin" |
+
+A palette `rgb` is also accepted in lower case and without the leading `#`. After load the
+id counter continues from `max(id) + 1`, and the project is clean.
 
 **Not validated by the current loader** — a rewrite must choose a rule for each:
 
@@ -669,8 +738,17 @@ spill 0.5. After load the id counter continues from `max(id) + 1`, and the proje
 |---|---|
 | palette entry with `id` 0 or −1 | accepted, although the id collides with the `DEFAULT` / `INHERIT` sentinels and can never be referenced |
 | two palette entries with the same `id` | both kept; references resolve to the first |
+| imported palette entry without `import_index` | accepted; in a template export it gets the nearest imported color's extruder, like a color that is not imported |
 | non-integer level (e.g. `1.7`) | silently truncated toward zero |
+| level too large for a 64-bit integer (e.g. `1e30`) | wraps to a negative level, breaking R5 |
 | `levels` that is ragged, or holds strings or `null` | crashes with an unhandled error instead of the "refuse the file" message |
+| `face_ref` / `wall_ref` that is ragged, or holds strings or `null` | the same unhandled crash, not the repair listed above |
+| non-integer reference (e.g. `1.9`) | silently truncated toward zero |
+| non-integer `cols` / `rows` (e.g. `2.9`), or a numeric string | converted (`2.9` → 2, `"2"` → 2) |
+| parameter value `NaN` or `Infinity` (literals that Python's JSON reader accepts) | passes validation (§4.2) |
+| `groove_color_enabled` that is not a boolean | any non-empty string enables the groove color, even `"false"` |
+| `name` that is not a string | converted to text (`null` becomes the name "None") |
+| non-numeric `groove_color_depth_mm` | 0.5, without a warning |
 
 ### 9.2 Version 1 migration
 
@@ -680,12 +758,15 @@ Version 1 stored raw colors: `colors` (cols×rows `#RRGGBB`), `wall_colors` (col
 
 1. Start a palette with one entry: id 1, **(200, 200, 200)**, "Default" — the v1 default
    fill — so untouched hexes map to `DEFAULT`.
-2. For each hex: a face color equal to (200,200,200) → `DEFAULT`; any other color → find
-   or create a palette entry named "Color N" (N = its 1-based palette position, so the
-   first created entry is "Color 2") and reference it. A non-null wall color →
-   find or create and reference; null → `INHERIT`.
-3. `groove_color` → find or create and reference (unparseable → use (70,70,70)); absent →
-   `DEFAULT`.
+2. For each hex, in `hex_id` order, face before wall: a face color equal to (200,200,200)
+   → `DEFAULT`; any other color → find or create a palette entry named "Color N" (N = its
+   1-based palette position, so the first created entry is "Color 2") and reference it.
+   A non-null wall color → find or create and reference (a wall of (200,200,200) "finds"
+   `DEFAULT`); null → `INHERIT`. This visiting order fixes the new ids and names.
+3. Last, `groove_color` → find or create and reference (unparseable → use (70,70,70));
+   absent → `DEFAULT`. *[IMPL] `DEFAULT` here is the (200,200,200) fill of step 1, so a v1
+   file without `groove_color` gets grooves in the same color as its untouched faces —
+   probably unintended, given the (70,70,70) fallback for an unparseable value (§13.2).*
 4. Unparseable face colors count as the default; unparseable wall colors count as
    `INHERIT`. *[IMPL] Neither is reported: the code has a "repaired N invalid hex
    color(s)" warning, but its counter is never incremented.*
@@ -714,18 +795,35 @@ onto the slicer bed with no scaling or rotation.
 
 **[DEC] The colored export reuses the display mesh** (concatenated per-hex solids,
 dropped to `min Z = 0`), not the unioned mesh. *Why:* per-triangle colors are already
-known there; after a boolean union the face-to-color mapping is lost. The user is told
-after export that the slicer has to union/repair the mesh.
+known there; after a boolean union the face-to-color mapping is lost. After a standalone
+export (§11.2) the summary tells the user that the slicer has to union/repair the mesh.
+After a template export that note is replaced by "Reused {file} as the printer/extruder
+template". *[IMPL] The app picks the note by whether a template is remembered, not by
+what the exporter did, so it also claims reuse when the template file had disappeared and
+standalone mode was used (§13.2).*
 
 **Caution — the color volumes are open shells, not solids.** Each per-hex solid is closed,
 but §11.2 splits its triangles by color slot, and each slot on its own is an open surface
 (face = cap + inset wall; groove = channel floor + spill band; wall = lower wall + base).
-In a default 3×3 project both exported volumes have 76 open edges. The export therefore
-relies on the slicer's mesh repair, and the spec does not define how deep each color is
-printed. This has not been re-verified in PrusaSlicer for this document. A robust
-alternative for a rewrite: cap every hex at `z_band` and `z_groove`, so each hex becomes
-three closed prisms (wall body `0…z_band`, groove slab `z_band…z_groove`, face cap
-`z_groove…z_top`) and every color volume is a set of closed solids.
+In a default 3×3 project each of the two exported volumes has 108 open edges as written
+(hexes share no vertices in the file), or 76 if coincident vertices are merged first. The
+export therefore relies on the slicer's mesh repair, and the spec does not define how
+deep each color is printed. This has not been re-verified in PrusaSlicer for this
+document. The export also carries the zero-area triangles of §5.5 (12 per hex when
+`s = 0`); a rewrite should drop them.
+
+A robust alternative for a rewrite: cap every hex at `z_band` and `z_groove`, so each hex
+becomes three closed prisms (wall body `0…z_band`, groove slab `z_band…z_groove`, face
+cap `z_groove…z_top`) and every color volume is a set of closed solids. Points to weigh
+first (reasoned from the geometry, not print-tested):
+
+- The groove slab is the full hexagon. With the defaults every hex then carries a 0.5 mm
+  layer of groove color under a face-color skin only 0.4 mm (`d`) thick, which may show
+  through and adds a full-area color change at every level.
+- A prism of zero height (`s = 0`, or `z_band = 0`) must be left out.
+- Limiting the groove color to the ring between the inset and full outlines avoids the
+  slab, but that body is only `gw/2` (0.25 mm) wide on borders and cliffs — thinner than
+  the line a typical 0.4 mm nozzle prints.
 
 The export uses the indexed 31-vertex layout of §5.5 computed in double precision — not a
 GPU vertex buffer.
@@ -762,7 +860,8 @@ Two modes:
 
 - **Standalone** (no colors were imported this session): extruders are `1…N` in material
   order, and the config lists those colors. The user picks a multi-material printer in
-  the slicer.
+  the slicer. Colors imported in an earlier session still come first, but they are
+  numbered consecutively: with `import_index` 0 and 3 they export as extruders 1 and 2.
 - **Template** (colors were imported from a 3MF this session): copy the source 3MF
   **entry for entry**, replacing only `3D/3dmodel.model` and
   `Metadata/Slic3r_PE_model.config`, and dropping `Metadata/thumbnail.png`. Imported
@@ -774,8 +873,9 @@ Two modes:
   *[IMPL] Known defect: a palette color that already had the same RGB as a template color
   is not marked imported by §11.3, so it is sent to the nearest **other** imported color
   rather than to its own slot. Example: template grey / green / red, palette default
-  Green identical to the template's green → Green is exported on extruder 3 (red), not
-  extruder 2.*
+  Green identical to the template's green → Green is exported on extruder 1 or 3,
+  whichever of grey and red is nearer in RGB (extruder 1 for grey `#808080` and red
+  `#FF0000`), never on extruder 2.*
 
 **[DEC] Template mode exists to preserve the source printer profile**, filament settings,
 and PrusaSlicer "full spectrum" virtual (color-mixing) extruders, which cannot be
@@ -783,7 +883,22 @@ recreated from colors alone. Mapping leftovers to the nearest imported extruder
 guarantees every volume uses an extruder the profile actually defines.
 
 The template path is remembered **for the session only** — it is not saved in the project
-and is cleared on New/Open.
+and is cleared on New/Open. Every import sets it, including one that finds no colors, and
+it is not part of the undo history.
+
+*[IMPL] Consequences of the current template handling (§13.2):*
+
+- *Undoing an import keeps the template. The next export then runs in template mode with
+  no imported color in the palette, so every volume goes to extruder 1.*
+- *Colors that are not imported are merged onto existing extruders without notice. In a
+  test with a grey / green / red template, the default Green and the Dark Grey groove both
+  exported on extruder 1 (grey); the summary does not mention it.*
+- *Every entry of the source file except the thumbnail is copied, so any per-object or
+  per-print data it holds travels into the export. Not checked against a real slicer
+  project.*
+- *Template mode is used for any source file. §11.3 also reads Bambu/Orca projects and
+  plain core 3MF files, which do not have PrusaSlicer's layout; the result for those is an
+  untested mix of two layouts.*
 
 ### 11.3 Import colors from 3MF
 
@@ -795,28 +910,47 @@ Read colors from the first source that yields any:
 2. **Slicer config** — any `Metadata/*config*` entry: candidates are `extruder_colour =`
    and `filament_colour =` lines (`;`-separated, possibly prefixed `; `) and a JSON
    `"filament_colour": [...]` array (Bambu/Orca). Take the candidate with the **most
-   distinct colors**. Names "Filament {n}", slot = index.
-3. **Core 3MF** — `displaycolor` of `<base>` elements in `3dmodel.model`.
+   distinct colors**; on a tie the earlier one wins (entries in archive order; within an
+   entry the JSON array, then `extruder_colour`, then `filament_colour`). Names
+   "Filament {n}", slot = n − 1, where n counts only the values that parsed.
+3. **Core 3MF** — `displaycolor` of `<base>` elements in `3dmodel.model`, named and
+   numbered like source 2.
 
 `#RRGGBBAA` is accepted (alpha dropped); unparseable values are skipped; duplicate colors
 keep the first occurrence and its slot.
 
+*[IMPL] Slot numbering differs between the sources. In source 1 an entry with an
+unparseable color still occupies its slot. In sources 2 and 3 empty and unparseable
+values are dropped before numbering, so `#FF0000;;#00FF00;#0000FF` yields slots 0, 1, 2
+instead of 0, 2, 3, and the later colors go back to the wrong extruders (§13.2).*
+
+A file that cannot be read as a ZIP archive is an error to report to the user. *[IMPL]
+The current code catches only operating-system and value errors; a file that is not a ZIP
+raises a different error, and nothing is shown (§13.2).*
+
 **Merge into the palette (one undo step):**
 
 1. Remove every palette color that is **not** at position 0 and **not** referenced by any
-   face, wall, or the groove.
+   face, wall, or the groove (the groove reference counts even while the groove color is
+   disabled).
 2. Append each imported color whose RGB is not already in the palette, marked imported
    with `import_index = slot`.
 3. Remember the file as the export template.
 4. Report: colors found, added, and removed.
 
-*[IMPL] Two defects in the current code (§13):*
+*[IMPL] Defects in the current code (§13):*
 
 - *"Already in the palette" is evaluated **before** step 1. An imported color with the
   same RGB as an unused palette color is therefore removed in step 1 and not re-added in
-  step 2 — it disappears.*
+  step 2 — it disappears. Importing the same file a second time hits this for every one
+  of its colors that is not yet painted: they are all deleted.*
 - *The undo step is pushed even when nothing is removed or added, leaving an empty undo
   entry and a "Modified" project.*
+- *A file with no colors is not treated as "nothing to import": step 1 still runs (a new
+  project drops from 10 colors to 2) and the file becomes the export template.*
+- *A color kept from an earlier import keeps the `import_index` of the file it came from.
+  After an import from a second file it is pinned to that number in the new template —
+  extruder 3 of a two-extruder profile in a test.*
 
 ---
 
@@ -836,7 +970,7 @@ keep the first occurrence and its slot.
 | Unmodified mouse buttons = tool; modifiers = camera | required click-to-raise must not fight the camera | PrusaSlicer-identical mouse scheme |
 | Palette references with `DEFAULT` / `INHERIT` sentinels | recolor-everywhere, safe removal, reorder-proof | raw RGB per hex (v1) |
 | Stable ids separate from palette position | references survive reordering | position-based references |
-| Imported colors pinned to source slot on export | slicer round-trip keeps extruder assignments | palette order = extruder order |
+| Imported colors pinned to source slot on export (template mode) | slicer round-trip keeps extruder assignments | palette order = extruder order |
 | 3MF in PrusaSlicer volume layout, template reuse | the slicer ignores base materials; keeps printer profile | core-spec base materials; per-color STLs; paint-on (`mmu_segmentation`) encoding |
 | JSON project file with version + migration | readable, portable to the web | binary, SQLite |
 | Binary STL, mm, Z-up, min Z = 0 | slicer-ready | ASCII STL |
@@ -866,13 +1000,14 @@ column is a **proposal, not yet confirmed** — replace each entry with the actu
 | "Zoom to cursor" | mentioned in `ARCHITECTURE.md` | plain wheel zoom | implement zoom to cursor |
 | Paint Selection | "color applies to the selection" | paints faces only, ignoring the "Paint walls" toggle | honour the "Paint walls" toggle |
 | Colors "viewport-only" | `ARCHITECTURE.md` | true for STL; 3MF export now carries them | no decision needed (stale doc) |
-| Export template | — | session-only; reopening a project loses the link to the source 3MF, so export falls back to standalone numbering | keep session-only; warn at export when imported colors exist but no template is loaded |
+| Export template | R23: imported colors go back to the same extruder slots | session-only; reopening a project loses the link to the source 3MF, so export falls back to standalone numbering and R23 holds only within one session | keep session-only and narrow R23 to match; warn at export when imported colors exist but no template is loaded. Alternative: store the template's bytes with the project |
 | Generic stroke API on the editing engine (`begin_stroke` / `stroke_touch` / `end_stroke`) | the planned drag mechanism | unused by the viewport, which uses undo macros instead | do not port it |
+| Layering of "import colors" (§3.1) | dependencies point downward; I/O does not touch the undo stack | the importer in I/O builds editing commands and pushes them on the session's stack | the reader stays in I/O and returns colors; the merge moves to the application layer |
 
 ### 13.2 Intended behaviour versus actual behaviour
 
 Places where the code does something nobody specified. Each was confirmed by running the
-current code.
+current code, unless the row says how else it was established.
 
 | Topic | Intended | Code does | Proposed for the rewrite |
 |---|---|---|---|
@@ -880,12 +1015,25 @@ current code.
 | Camera on parameter change (§5.7) | buffers refreshed in place | scene rebuilt: camera refits, hover highlight dropped | keep the camera and the highlight |
 | Press that misses the model (§6.2) | "does nothing" | the stroke starts anyway; dragging onto the model edits | keep the code's behaviour |
 | Dirty state (§3.1, §6.1) | one definition | two flags that disagree after edit + undo | undo-stack definition only |
-| Import colors: duplicate of an unused color (§11.3) | color ends up in the palette | removed and not re-added | evaluate "already in the palette" after the removal step |
+| Import colors: duplicate of an unused color (§11.3) | color ends up in the palette | removed and not re-added; importing the same file twice deletes all of its colors that are not yet painted | evaluate "already in the palette" after the removal step |
 | Import colors: duplicate of a kept color (§11.2) | color exports on its own template slot | exports on the nearest *other* imported color's extruder | mark the existing entry imported with the template slot (or match exact RGB before nearest) |
 | Import colors with nothing to change (§11.3) | no effect | empty undo step; project marked modified | push nothing |
 | v1 unparseable colors (§9.2) | reported as a warning | silently defaulted | report them |
-| Loader validation (§9.1) | damaged files repaired or refused | bad palette ids accepted; fractional levels truncated; malformed `levels` crashes | skip palette entries with `id < 1` or a duplicate id (with a warning); refuse non-integer or malformed `levels` |
-| 3MF color volumes (§11.1) | printable colored bodies | open shells that depend on slicer repair | verify in PrusaSlicer; otherwise export three closed prisms per hex |
+| Loader validation (§9.1) | damaged files repaired or refused | bad palette ids accepted; fractional levels, references and grid sizes truncated; malformed `levels`, `face_ref` or `wall_ref` crashes; `NaN` / `Infinity` parameters and out-of-range levels accepted | skip palette entries with `id < 1` or a duplicate id (with a warning); refuse non-integer or malformed `levels` and grid sizes; repair malformed or non-integer references to the slot default (with a warning); require finite parameters; refuse levels that are not safe integers |
+| 3MF color volumes (§11.1) | printable colored bodies | open shells that depend on slicer repair | verify in PrusaSlicer; otherwise export three closed prisms per hex (trade-offs in §11.1) |
+| Zero-area triangles in 3MF (§5.5, §11.1) | none exported | 12 per hex when the spill depth is 0; the lower wall when the spill reaches the base | drop them on export |
+| Camera presets (§5.8) | the preset shows the whole model | fixed distance `2.5 · r` with a 30° view: Top cuts off the top and bottom of the default 8×8, Iso its near corner (computed by projecting the mesh through the preset cameras, not observed on screen) | preset = direction + up vector, then fit to view |
+| Hover readout (§8.7) | shows the hovered hex's current level | not refreshed after an edit until the cursor enters another hex (from reading the code) | refresh whenever the hovered hex's level changes |
+| Edits that change nothing (§6.1) | no undo step; the project stays clean | lowering a level-0 hex, or repainting a hex in its current color, pushes a command and marks the project modified | drop a command or stroke that leaves the model unchanged — the same rule as "import with nothing to change" |
+| Import: file has no colors (§11.3) | no change; the user is told | unused colors are removed anyway and the file becomes the template | change nothing and report "no colors found" |
+| Import: file is not a ZIP (§11.3) | "Import failed" message | the error is not caught; nothing is shown | report every read failure |
+| Import: slot numbers (§11.3) | slot = position in the slicer's list | empty or unparseable entries in a config or base-material list shift the later slots down | number by position in the original list, keeping the holes |
+| Import: second file (§11.3) | pinned slots refer to the current template | colors kept from an earlier import keep their old `import_index` | on import, clear the pin of every surviving imported color unless its RGB occurs in the new file (then re-pin it) |
+| Undo of an import (§11.2) | export behaves as it did before the import | the template stays set; the next export uses template mode with every volume on extruder 1 | make the template part of the undoable import, or ignore it while the palette holds no imported color |
+| Template export: colors that are not imported (§11.2) | the user knows which extruder each color uses | distinct colors are merged onto the nearest imported extruder without notice | list the color → extruder mapping in the export summary and warn when colors share an extruder |
+| Template export: what is copied (§11.2) | the printer profile and extruder definitions | every entry of the source except the thumbnail, for any kind of source file (the effect in a slicer was not checked) | copy only the profile entries; use template mode only for sources in PrusaSlicer's layout |
+| Export summary after a lost template (§11.1) | says what was done | claims the template was reused although standalone mode ran (from reading the code) | report the mode the exporter actually used |
+| v1 file without `groove_color` (§9.2) | same fallback as an unparseable value: (70,70,70) | `DEFAULT`, which is the light grey of untouched faces | use (70,70,70) |
 
 ---
 
@@ -916,6 +1064,28 @@ Things that change character in a browser:
 - **Right-click** must suppress the browser context menu over the viewport.
 - **3MF template reuse** means holding the imported file's bytes in memory for the session.
 - The 50×50 union runs in WASM; do it in a Web Worker so the page stays responsive.
+- **Keyboard shortcuts:** a page cannot take over Ctrl+N (the browser opens a new window).
+  Ctrl+O and Ctrl+S can be intercepted. Ctrl+Z inside a text field should remain that
+  field's own undo.
+- **Mouse scheme:** on macOS Ctrl+left-click is a right-click, which collides with
+  Ctrl+drag = pan. Over the viewport the browser's own reactions to middle-drag
+  (autoscroll), the wheel (page scroll) and Ctrl+wheel (page zoom) must be suppressed.
+- **Picking cost:** three.js raycasting tests every triangle unless a spatial index is
+  added (for example a BVH, refitted after level edits) or picking is done by rendering
+  hex ids off-screen. At 145,000 triangles per pointer move this is a risk to R16 (not
+  measured); test it before building on it.
+
+Open decisions for the web version — this document does not make them, and each one
+shapes the design, so settle them before the port starts:
+
+| Decision | Why it matters |
+|---|---|
+| Target browsers | the file pickers of the File System Access API (save in place, reopen recent files) are available only in Chromium-based browsers at the time of writing |
+| Input devices | the tools need a right button and the camera a modifier key or a middle button; touch screens and many trackpads have neither |
+| Protection against losing work | closing or reloading the tab discards the in-memory project, and `beforeunload` only asks; autosave to browser storage would close the gap |
+| R23 across sessions | with a session-only template, imported colors return to their slots only until the project is reopened (§13.1) |
+| How colors become printable bodies | open shells or closed prisms, and how deep each color goes (§11.1) |
+| Very tall models | R15 rules out a level cap, yet the loader accepts any number (§9.1), and 32-bit vertex buffers and binary STL lose the 0.4 mm groove at extreme heights |
 
 Suggested port order (each stage is testable on its own): model + palette → file
 load/save incl. v1 migration (existing `.hexdio` files are ready-made test fixtures) →
