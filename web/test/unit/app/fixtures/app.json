@@ -1,0 +1,102 @@
+{
+ "stl": [
+  {
+   "cols": 3,
+   "rows": 3,
+   "levels": [
+    [
+     1,
+     1,
+     2
+    ],
+    [
+     0,
+     2,
+     1
+    ]
+   ],
+   "params": {},
+   "triangles": 370,
+   "volume": 1888.0219863777684,
+   "size": [
+    23.094011306762695,
+    28.0,
+    13.0
+   ],
+   "text": "Wrote case.stl\n370 triangles · 23.1 × 28.0 × 13.0 mm · 1888 mm³"
+  },
+  {
+   "cols": 4,
+   "rows": 2,
+   "levels": [
+    [
+     0,
+     0,
+     5
+    ],
+    [
+     3,
+     1,
+     3
+    ],
+    [
+     2,
+     0,
+     1
+    ]
+   ],
+   "params": {
+    "hex_width_mm": 10.0,
+    "plate_min_thickness_mm": 3.0
+   },
+   "triangles": 336,
+   "volume": 6338.266606388689,
+   "size": [
+    37.527767181396484,
+    25.0,
+    30.5
+   ],
+   "text": "Wrote case.stl\n336 triangles · 37.5 × 25.0 × 30.5 mm · 6338 mm³"
+  },
+  {
+   "cols": 1,
+   "rows": 1,
+   "levels": [],
+   "params": {},
+   "triangles": 46,
+   "volume": 108.16657293267643,
+   "size": [
+    9.237604307034013,
+    8.0,
+    2.0
+   ],
+   "text": "Wrote case.stl\n46 triangles · 9.2 × 8.0 × 2.0 mm · 108 mm³"
+  }
+ ],
+ "titles": [
+  {
+   "name": "Untitled",
+   "dirty": false,
+   "file": null,
+   "title": "Untitled — Hex Diorama Creator"
+  },
+  {
+   "name": "Castle",
+   "dirty": true,
+   "file": "castle.hexdio",
+   "title": "Castle * — castle.hexdio — Hex Diorama Creator"
+  },
+  {
+   "name": "Żółw ✓",
+   "dirty": true,
+   "file": null,
+   "title": "Żółw ✓ * — Hex Diorama Creator"
+  },
+  {
+   "name": "x",
+   "dirty": false,
+   "file": "a b.hexdio",
+   "title": "x — a b.hexdio — Hex Diorama Creator"
+  }
+ ]
+}
