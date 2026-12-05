@@ -3,6 +3,32 @@
 All notable changes to Hex Diorama Creator are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] — unreleased
+
+Rewritten as a browser app; the Python desktop app is removed.
+
+### Changed
+
+- Runs in the browser (Chromium, Firefox) with no installation and no server-side state: Vite,
+  TypeScript, Preact, three.js, and manifold-3d (WebAssembly) for the watertight STL union.
+- Published on GitHub Pages (release and `/beta/` sites); tests run on GitHub for every push.
+- Projects open from a file and save as a download; the browser keeps an autosave and the last
+  8 projects (File → Open Recent).
+- `.hexdio` files are unchanged (format version 2); version 1 files still migrate on load.
+- The colored 3MF is written in PrusaSlicer's own layout (one volume per color, each on an
+  extruder), not as core-spec base materials as 1.1.0 described; zero-area triangles are left out.
+
+### Fixed
+
+- Importing colors from a 3MF no longer deletes colors that the file and the palette share, also
+  when the same file is imported twice; re-imports re-pin colors to the new file's extruder slots,
+  and undoing an import also restores the previous printer template.
+- Edits that change nothing no longer add an undo step or mark the project modified.
+- Damaged project files are refused or repaired with a warning instead of crashing or being
+  read wrongly (see `docs/PLAN.md`, D17).
+- The app starts with the Raise / Lower tool and only switches to Paint when you pick a color.
+- Camera presets fit the whole model; changing a setting keeps the camera.
+
 ## [1.1.0] — unreleased
 
 Palette-based color, with colored 3MF export and import.

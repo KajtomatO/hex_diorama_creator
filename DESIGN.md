@@ -1,5 +1,10 @@
 # Hex Diorama Creator — Design & Requirements Specification
 
+> **Note (2.0.0).** The Python desktop app this document was written from has been removed; the app is
+> now the browser version in this repository. This document remains its specification; `docs/PLAN.md`
+> records every decision where the web version differs. Paths such as `src/hexdio/…` refer to the
+> Python code in the git history before 2.0.0.
+
 **Purpose of this document.** A technology-neutral record of every requirement, design
 decision, algorithm, and file format in the current Python desktop app (`hexdio` v1.1.0),
 written so the app can be rebuilt as a web page (JavaScript/TypeScript or similar) without

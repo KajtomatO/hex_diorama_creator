@@ -1,6 +1,6 @@
-# Publishes the web app on GitHub Pages: the newest release tag vX.Y.Z on master at the root, and the newest
-# commit of the beta branch at /beta/. web/docs/RELEASING.md explains the branches and the one-time setup.
-# It builds only: web-ci.yml runs the tests on every push.
+# Publishes the app on GitHub Pages: the newest release tag vX.Y.Z on master at the root, and the newest
+# commit of the beta branch at /beta/. docs/RELEASING.md explains the branches and the one-time setup.
+# It builds only: ci.yml runs the tests on every push.
 name: Pages
 
 on:
@@ -38,10 +38,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
 
       - name: Install packages
-        working-directory: web
         run: npm ci --no-audit --no-fund
 
       - name: Choose the release and the beta commit
@@ -50,7 +48,7 @@ jobs:
           # The newest release is the highest vX.Y.Z tag that master holds, so a tag elsewhere is never published.
           stable=$(git tag --merged origin/master --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
           if [ -z "$stable" ]; then
-            echo "::error::No release tag vX.Y.Z is on master yet. Tag a release on master first (web/docs/RELEASING.md)."
+            echo "::error::No release tag vX.Y.Z is on master yet. Tag a release on master first (docs/RELEASING.md)."
             exit 1
           fi
           # A pushed tag that is not the one published turns the run red, with the reason, and deploys nothing.
@@ -71,7 +69,7 @@ jobs:
         env:
           STABLE: ${{ steps.refs.outputs.stable }}
           BETA: ${{ steps.refs.outputs.beta }}
-        run: web/scripts/build-pages.sh "$STABLE" "$BETA" "$RUNNER_TEMP/site"
+        run: scripts/build-pages.sh "$STABLE" "$BETA" "$RUNNER_TEMP/site"
 
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
