@@ -1,0 +1,60 @@
+# The web app's tests on every push to master or beta and on every pull request: the type check, the unit
+# tests, and the browser smoke tests in Chromium (web/scripts/ci.sh runs the same quick suite on the server).
+# The Python app keeps its own workflow, ci.yml.
+name: Web CI
+
+on:
+  push:
+    branches: [master, beta]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request makes an older run pointless.
+concurrency:
+  group: web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Chromium for the browser tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Type check
+        run: npm run --silent typecheck
+
+      - name: Unit tests
+        run: npx vitest run
+
+      - name: Browser smoke tests
+        # CI is set on GitHub's runners, so the tests use 127.0.0.1 (playwright.config.ts). Firefox is not
+        # installed here, so only the Chromium projects run.
+        run: npx playwright test --grep @smoke
+
+      - name: Keep the failed tests' traces
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results
+          path: web/test-results/
+          retention-days: 14
+          if-no-files-found: ignore

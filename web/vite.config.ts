@@ -86,6 +86,9 @@ export default defineConfig((): UserConfig => {
     define: buildDefines(build),
     plugins: build.channel === 'beta' ? [noindex()] : [],
     oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+    // Pre-bundled up front: otherwise a cold dev server finds it through the export worker's import and
+    // reloads the page in the middle of the first STL export.
+    optimizeDeps: { include: ['manifold-3d'] },
     worker: { format: 'es' },
     server: { host: true },
     preview: { host: true },
