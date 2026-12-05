@@ -1,0 +1,128 @@
+{
+  "format_version": 2,
+  "name": "Zamek \u017b\u00f3\u0142\u0107 \u2014 \u5c71 \ud83c\udfd4 \"q\" \\ tab\t nl\n del\u007f nul\u0000",
+  "grid": {
+    "cols": 3,
+    "rows": 2
+  },
+  "parameters": {
+    "hex_width_mm": 12.345,
+    "hex_height_mm": 0.1,
+    "plate_min_thickness_mm": 3.0,
+    "groove_width_mm": 1e-05,
+    "groove_depth_mm": 2.9999999999999996
+  },
+  "palette": [
+    {
+      "id": 1,
+      "rgb": "#3FA34D",
+      "name": "Gr\u00fcn\u00a0\u216b",
+      "source": "builtin"
+    },
+    {
+      "id": 2,
+      "rgb": "#464646",
+      "name": "Dark Grey",
+      "source": "builtin"
+    },
+    {
+      "id": 3,
+      "rgb": "#C8C8C8",
+      "name": "Light Grey",
+      "source": "builtin"
+    },
+    {
+      "id": 4,
+      "rgb": "#6EA05A",
+      "name": "Light Green",
+      "source": "builtin"
+    },
+    {
+      "id": 5,
+      "rgb": "#967850",
+      "name": "Earth Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 6,
+      "rgb": "#5A4632",
+      "name": "Dark Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 7,
+      "rgb": "#466EA0",
+      "name": "Water Blue",
+      "source": "builtin"
+    },
+    {
+      "id": 8,
+      "rgb": "#C8B46E",
+      "name": "Sand",
+      "source": "builtin"
+    },
+    {
+      "id": 9,
+      "rgb": "#B4463C",
+      "name": "Objective Red",
+      "source": "builtin"
+    },
+    {
+      "id": 10,
+      "rgb": "#D2D2D2",
+      "name": "Near White",
+      "source": "builtin"
+    },
+    {
+      "id": 11,
+      "rgb": "#010203",
+      "name": "Bl\u00e4ulich \u2713 \ud83c\udfa8",
+      "source": "builtin"
+    }
+  ],
+  "groove_ref": 2,
+  "groove_color_enabled": true,
+  "groove_color_depth_mm": 1e+16,
+  "levels": [
+    [
+      0,
+      123456789
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      1000000000000000,
+      0
+    ]
+  ],
+  "face_ref": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      11
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "wall_ref": [
+    [
+      -1,
+      -1
+    ],
+    [
+      -1,
+      -1
+    ],
+    [
+      -1,
+      -1
+    ]
+  ]
+}

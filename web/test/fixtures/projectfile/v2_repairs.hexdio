@@ -1,0 +1,150 @@
+{
+  "format_version": 2,
+  "grid": {
+    "cols": 3,
+    "rows": 3
+  },
+  "parameters": {
+    "hex_width_mm": 8.0,
+    "hex_height_mm": 5.5,
+    "plate_min_thickness_mm": 2.0,
+    "groove_width_mm": 0.5,
+    "groove_depth_mm": 0.4
+  },
+  "palette": [
+    {
+      "id": 1,
+      "rgb": "3fa34d",
+      "name": "Green",
+      "source": "builtin"
+    },
+    {
+      "id": 2,
+      "rgb": "#464646"
+    },
+    "not an object",
+    {
+      "rgb": "#010203",
+      "name": "no id"
+    },
+    {
+      "id": 77,
+      "rgb": "#XYZXYZ",
+      "name": "bad rgb"
+    },
+    {
+      "id": 78,
+      "rgb": "#010203",
+      "name": "bad source",
+      "source": "alien"
+    },
+    {
+      "id": 3,
+      "rgb": "#C8C8C8",
+      "name": "Light Grey",
+      "source": "builtin"
+    },
+    {
+      "id": 4,
+      "rgb": "#6EA05A",
+      "name": "Light Green",
+      "source": "builtin"
+    },
+    {
+      "id": 5,
+      "rgb": "#967850",
+      "name": "Earth Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 6,
+      "rgb": "#5A4632",
+      "name": "Dark Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 7,
+      "rgb": "#466EA0",
+      "name": "Water Blue",
+      "source": "builtin"
+    },
+    {
+      "id": 8,
+      "rgb": "#C8B46E",
+      "name": "Sand",
+      "source": "builtin"
+    },
+    {
+      "id": 9,
+      "rgb": "#B4463C",
+      "name": "Objective Red",
+      "source": "builtin"
+    },
+    {
+      "id": 10,
+      "rgb": "#D2D2D2",
+      "name": "Near White",
+      "source": "builtin"
+    },
+    {
+      "id": 11,
+      "rgb": "#0A141E",
+      "name": "Navy",
+      "source": "builtin"
+    }
+  ],
+  "groove_ref": 555,
+  "groove_color_enabled": true,
+  "groove_color_depth_mm": -2.5,
+  "levels": [
+    [
+      -5,
+      0,
+      0
+    ],
+    [
+      0,
+      7,
+      0
+    ],
+    [
+      0,
+      -1,
+      0
+    ]
+  ],
+  "face_ref": [
+    [
+      9999,
+      -1,
+      0
+    ],
+    [
+      11,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      77
+    ]
+  ],
+  "wall_ref": [
+    [
+      -1,
+      -1,
+      -1
+    ],
+    [
+      -1,
+      4242,
+      -1
+    ],
+    [
+      11,
+      0,
+      -1
+    ]
+  ]
+}

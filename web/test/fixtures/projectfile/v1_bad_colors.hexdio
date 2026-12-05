@@ -1,0 +1,75 @@
+{
+  "format_version": 1,
+  "name": "Old, damaged",
+  "grid": {
+    "cols": 4,
+    "rows": 3
+  },
+  "parameters": {
+    "hex_width_mm": 8.0,
+    "hex_height_mm": 5.5,
+    "plate_min_thickness_mm": 2.0,
+    "groove_width_mm": 0.5,
+    "groove_depth_mm": 0.4
+  },
+  "groove_color": "bogus",
+  "groove_color_enabled": false,
+  "groove_color_depth_mm": 1.25,
+  "levels": [
+    [
+      0,
+      1,
+      2
+    ],
+    [
+      3,
+      4,
+      5
+    ],
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      1,
+      1
+    ]
+  ],
+  "colors": [
+    [
+      "#GGGGGG",
+      "aabbcc",
+      " #AABBCC "
+    ],
+    [
+      "nothex",
+      null,
+      "#C8C8C8"
+    ],
+    [
+      "#102030",
+      12,
+      "#10203"
+    ]
+  ],
+  "wall_colors": [
+    [
+      null,
+      "#12",
+      "#ffffff"
+    ],
+    [
+      "#C8C8C8",
+      "ffffff",
+      true
+    ],
+    [],
+    [
+      null,
+      null,
+      "#a0b0c0"
+    ]
+  ]
+}

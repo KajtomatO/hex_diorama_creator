@@ -1,0 +1,57 @@
+{
+  "format_version": 1,
+  "name": "Old, no groove",
+  "grid": {
+    "cols": 3,
+    "rows": 2
+  },
+  "parameters": {
+    "hex_width_mm": 8.0,
+    "hex_height_mm": 5.5,
+    "plate_min_thickness_mm": 2.0,
+    "groove_width_mm": 0.5,
+    "groove_depth_mm": 0.4
+  },
+  "levels": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      0,
+      4
+    ]
+  ],
+  "colors": [
+    [
+      "#C8C8C8",
+      "#112233"
+    ],
+    [
+      "#445566",
+      "#112233"
+    ],
+    [
+      "#C8C8C8",
+      "#C8C8C8"
+    ]
+  ],
+  "wall_colors": [
+    [
+      null,
+      "#C8C8C8"
+    ],
+    [
+      null,
+      null
+    ],
+    [
+      "#445566",
+      null
+    ]
+  ]
+}

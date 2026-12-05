@@ -1,0 +1,195 @@
+{
+  "format_version": 2,
+  "name": "My Diorama",
+  "grid": {
+    "cols": 5,
+    "rows": 4
+  },
+  "parameters": {
+    "hex_width_mm": 9.0,
+    "hex_height_mm": 5.5,
+    "plate_min_thickness_mm": 2.0,
+    "groove_width_mm": 0.7,
+    "groove_depth_mm": 0.3
+  },
+  "palette": [
+    {
+      "id": 1,
+      "rgb": "#3FA34D",
+      "name": "Green",
+      "source": "builtin"
+    },
+    {
+      "id": 2,
+      "rgb": "#464646",
+      "name": "Dark Grey",
+      "source": "builtin"
+    },
+    {
+      "id": 3,
+      "rgb": "#C8C8C8",
+      "name": "Light Grey",
+      "source": "builtin"
+    },
+    {
+      "id": 4,
+      "rgb": "#6EA05A",
+      "name": "Light Green",
+      "source": "builtin"
+    },
+    {
+      "id": 5,
+      "rgb": "#967850",
+      "name": "Earth Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 6,
+      "rgb": "#5A4632",
+      "name": "Dark Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 7,
+      "rgb": "#466EA0",
+      "name": "Water Blue",
+      "source": "builtin"
+    },
+    {
+      "id": 8,
+      "rgb": "#C8B46E",
+      "name": "Sand",
+      "source": "builtin"
+    },
+    {
+      "id": 9,
+      "rgb": "#B4463C",
+      "name": "Objective Red",
+      "source": "builtin"
+    },
+    {
+      "id": 10,
+      "rgb": "#D2D2D2",
+      "name": "Near White",
+      "source": "builtin"
+    },
+    {
+      "id": 11,
+      "rgb": "#3050C8",
+      "name": "Blue",
+      "source": "builtin"
+    },
+    {
+      "id": 12,
+      "rgb": "#804020",
+      "name": "Brown",
+      "source": "builtin"
+    },
+    {
+      "id": 13,
+      "rgb": "#FFFFFF",
+      "name": "Filament 1",
+      "source": "imported",
+      "import_index": 0
+    }
+  ],
+  "groove_ref": 12,
+  "groove_color_enabled": false,
+  "groove_color_depth_mm": 0.8,
+  "levels": [
+    [
+      3,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      2,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      3,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      3
+    ]
+  ],
+  "face_ref": [
+    [
+      11,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      11,
+      0
+    ],
+    [
+      0,
+      13,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "wall_ref": [
+    [
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    [
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    [
+      -1,
+      -1,
+      12,
+      -1
+    ],
+    [
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    [
+      -1,
+      -1,
+      -1,
+      -1
+    ]
+  ]
+}

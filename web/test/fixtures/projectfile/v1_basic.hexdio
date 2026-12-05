@@ -1,0 +1,60 @@
+{
+  "format_version": 1,
+  "name": "Old",
+  "grid": {
+    "cols": 3,
+    "rows": 2
+  },
+  "parameters": {
+    "hex_width_mm": 8.0,
+    "hex_height_mm": 5.5,
+    "plate_min_thickness_mm": 2.0,
+    "groove_width_mm": 0.5,
+    "groove_depth_mm": 0.4
+  },
+  "groove_color": "#202020",
+  "groove_color_enabled": true,
+  "groove_color_depth_mm": 0.5,
+  "levels": [
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      2,
+      0
+    ]
+  ],
+  "colors": [
+    [
+      "#3050C8",
+      "#C8C8C8"
+    ],
+    [
+      "#C8C8C8",
+      "#C8C8C8"
+    ],
+    [
+      "#3050C8",
+      "#C8C8C8"
+    ]
+  ],
+  "wall_colors": [
+    [
+      null,
+      null
+    ],
+    [
+      null,
+      "#804020"
+    ],
+    [
+      null,
+      null
+    ]
+  ]
+}
