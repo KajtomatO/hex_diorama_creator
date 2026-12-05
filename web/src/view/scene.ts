@@ -24,6 +24,7 @@ import type { ChangeEvent } from '../core/model';
 import { AxesGizmo } from './gizmo';
 import { HOVER_COLOR, HOVER_OPACITY, HexOverlay, SELECTION_COLOR, SELECTION_OPACITY } from './overlays';
 import { HexPicker } from './picking';
+import { AttributeUploads } from './uploads';
 import {
   type BoxLike,
   type CameraPose,
@@ -98,6 +99,9 @@ export class ViewScene {
   private readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
   private positions = new Float32Array(0);
   private colors = new Float32Array(0);
+  /** What of the position and color buffers the next draw must upload (a whole write wins over per-hex ones). */
+  private positionUploads: AttributeUploads | null = null;
+  private colorUploads: AttributeUploads | null = null;
   private readonly picker = new HexPicker();
   private readonly hoverOverlay = new HexOverlay(HOVER_COLOR, HOVER_OPACITY, 2);
   private readonly selectionOverlay = new HexOverlay(SELECTION_COLOR, SELECTION_OPACITY, 1);
@@ -108,6 +112,13 @@ export class ViewScene {
   private theme: ViewTheme = 'dark';
   private sphere = { center: new Vector3(), radius: 1 };
   private framed = false;
+  /**
+   * The framing still owed to a project shown while the canvas had no size (at boot, before it is mounted): it
+   * was fitted at aspect 1, so the first real size frames it again. Any camera move since then cancels it.
+   */
+  private pendingFrame: 'iso' | 'fit' | null = null;
+  /** Fires when the device pixel ratio changes (browser zoom, another monitor), which may not resize the canvas. */
+  private pixelRatioQuery: MediaQueryList | null = null;
   private drawQueued = false;
   private disposed = false;
   private readonly resizeObserver: ResizeObserver | null = null;
@@ -119,7 +130,7 @@ export class ViewScene {
     options: ViewSceneOptions = {},
   ) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: options.preserveDrawingBuffer ?? false });
-    this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(pixelRatio());
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
@@ -138,6 +149,7 @@ export class ViewScene {
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(canvas);
     }
+    this.watchPixelRatio();
     this.resize();
   }
 
@@ -171,10 +183,12 @@ export class ViewScene {
     this.display.build(source);
     this.allocate();
     this.unsubscribe = source.subscribe(this.onEvent);
-    if (!this.framed) {
-      this.framed = true;
-      this.viewPreset('iso');
-    } else this.zoomToFit();
+    const frame = this.framed ? 'fit' : 'iso';
+    this.framed = true;
+    if (frame === 'iso') this.viewPreset('iso');
+    else this.zoomToFit();
+    // Set after the pose, whose change would cancel it.
+    this.pendingFrame = this.hasSize() ? null : frame;
     this.requestRender();
   }
 
@@ -240,6 +254,8 @@ export class ViewScene {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(this.positions, 3));
     geometry.setAttribute('color', new BufferAttribute(this.colors, 3));
+    this.positionUploads = new AttributeUploads(geometry.getAttribute('position') as BufferAttribute, EXPANDED_VERTS_PER_HEX * 3);
+    this.colorUploads = new AttributeUploads(geometry.getAttribute('color') as BufferAttribute, EXPANDED_VERTS_PER_HEX * 3);
     this.geometry.dispose();
     this.geometry = geometry;
     this.mesh.geometry = geometry;
@@ -249,28 +265,26 @@ export class ViewScene {
   }
 
   private writePositions(moved: readonly number[] | 'all'): void {
-    const attribute = this.geometry.getAttribute('position') as BufferAttribute;
+    const uploads = this.positionUploads;
+    if (uploads === null) return;
     if (moved === 'all') {
       this.display.writeExpandedPositions(this.positions);
-      attribute.clearUpdateRanges();
-      attribute.needsUpdate = true;
+      uploads.markAll();
     } else if (moved.length > 0) {
       this.display.writeExpandedPositions(this.positions, moved);
-      for (const k of moved) attribute.addUpdateRange(k * EXPANDED_VERTS_PER_HEX * 3, EXPANDED_VERTS_PER_HEX * 3);
-      attribute.needsUpdate = true;
+      uploads.markHexes(moved);
     }
   }
 
   private writeColors(recolored: readonly number[] | 'all'): void {
-    const attribute = this.geometry.getAttribute('color') as BufferAttribute;
+    const uploads = this.colorUploads;
+    if (uploads === null) return;
     if (recolored === 'all') {
       this.display.writeExpandedColors(this.colors, undefined, { linear: true });
-      attribute.clearUpdateRanges();
-      attribute.needsUpdate = true;
+      uploads.markAll();
     } else if (recolored.length > 0) {
       this.display.writeExpandedColors(this.colors, recolored, { linear: true });
-      for (const k of recolored) attribute.addUpdateRange(k * EXPANDED_VERTS_PER_HEX * 3, EXPANDED_VERTS_PER_HEX * 3);
-      attribute.needsUpdate = true;
+      uploads.markHexes(recolored);
     }
   }
 
@@ -299,6 +313,7 @@ export class ViewScene {
   }
 
   setPose(pose: CameraPose): void {
+    this.pendingFrame = null;
     this.camera.position.set(...pose.position);
     this.camera.up.set(...pose.up);
     this.target.set(...pose.target);
@@ -460,15 +475,42 @@ export class ViewScene {
 
   // --- drawing -----------------------------------------------------------------------------------------------
 
-  /** Follows the canvas's CSS size; the ResizeObserver calls it, and so can the UI. */
+  /**
+   * Follows the canvas's CSS size and the device pixel ratio; the ResizeObserver calls it, and so can the UI. The
+   * first real size frames a project that was shown before the canvas had one (§7.1, D19).
+   */
   resize(): void {
     const width = this.canvas.clientWidth || 1;
     const height = this.canvas.clientHeight || 1;
+    const ratio = pixelRatio();
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    const frame = this.pendingFrame;
+    if (frame !== null && this.hasSize()) {
+      if (frame === 'iso') this.viewPreset('iso');
+      else this.zoomToFit();
+    }
     this.render();
   }
+
+  private hasSize(): boolean {
+    return this.canvas.clientWidth > 0 && this.canvas.clientHeight > 0;
+  }
+
+  /** Listens for the next change of the device pixel ratio; each change resizes and listens for the next. */
+  private watchPixelRatio(): void {
+    this.pixelRatioQuery?.removeEventListener('change', this.onPixelRatioChange);
+    this.pixelRatioQuery = typeof matchMedia === 'function' ? matchMedia(`(resolution: ${globalThis.devicePixelRatio || 1}dppx)`) : null;
+    this.pixelRatioQuery?.addEventListener('change', this.onPixelRatioChange);
+  }
+
+  private readonly onPixelRatioChange = (): void => {
+    if (this.disposed) return;
+    this.watchPixelRatio();
+    this.resize();
+  };
 
   /** Draws once on the next frame, however many changes come before it (render on demand). */
   requestRender(): void {
@@ -484,6 +526,8 @@ export class ViewScene {
     if (this.disposed) return;
     this.fitDepth();
     this.renderer.render(this.scene, this.camera);
+    this.positionUploads?.uploaded();
+    this.colorUploads?.uploaded();
     this.gizmo.render(this.renderer, this.camera);
     this.frames++;
   }
@@ -492,6 +536,8 @@ export class ViewScene {
     this.disposed = true;
     this.unsubscribe?.();
     this.resizeObserver?.disconnect();
+    this.pixelRatioQuery?.removeEventListener('change', this.onPixelRatioChange);
+    this.pixelRatioQuery = null;
     this.geometry.dispose();
     this.material.dispose();
     this.hoverOverlay.dispose();
@@ -533,6 +579,11 @@ export class ViewScene {
       this.camera.add(light, light.target);
     }
   }
+}
+
+/** The renderer's pixel ratio: the device's, at most 2 (more costs fill rate for little gain). */
+function pixelRatio(): number {
+  return Math.min(globalThis.devicePixelRatio || 1, 2);
 }
 
 /** A tall thin texture with the §7.1 gradient; three.js stretches a background texture over the whole view. */

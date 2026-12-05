@@ -109,6 +109,14 @@ describe('recent projects (D31)', () => {
     expect(s.readRecent().map((e) => e.fileName)).toEqual(['new.hexdio', 'mid.hexdio']);
   });
 
+  it('setRecent stores a whole list, trimmed to the maximum', () => {
+    const s = new AppStorage(new MemoryStorage());
+    const many = Array.from({ length: MAX_RECENT + 2 }, (_, i) => entry(`${i}.hexdio`));
+    expect(s.setRecent(many)).toHaveLength(MAX_RECENT);
+    expect(s.setRecent(many.slice(0, 2)).map((e) => e.fileName)).toEqual(['0.hexdio', '1.hexdio']);
+    expect(s.readRecent().map((e) => e.fileName)).toEqual(['0.hexdio', '1.hexdio']);
+  });
+
   it('skips malformed and duplicate entries when reading', () => {
     const backing = new MemoryStorage();
     backing.setItem(RECENT_KEY, JSON.stringify([entry('a.hexdio'), { fileName: 3 }, null, entry('a.hexdio'), { fileName: 'b.hexdio', json: '{}' }]));

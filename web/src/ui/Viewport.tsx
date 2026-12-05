@@ -38,6 +38,19 @@ export function Viewport({ viewError }: { viewError: string | null }) {
     return unmount;
   }, [view]);
 
+  // The toasts stay below the navigation panel (§8.1: it is always usable): --nav-bottom caps their column.
+  useEffect(() => {
+    const element = host.current;
+    const card = element?.querySelector<HTMLElement>('.nav-card');
+    if (!element || !card) return;
+    const place = (): void => element.style.setProperty('--nav-bottom', `${card.offsetTop + card.offsetHeight}px`);
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(place);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [view]);
+
   // The drop frame follows file drags over the whole window, where the drop is taken (D38).
   useEffect(() => {
     let depth = 0;

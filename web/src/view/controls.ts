@@ -123,6 +123,11 @@ export class RubberBand {
  * Pointer handling on the canvas. One gesture at a time, captured to the canvas so a drag that leaves it keeps
  * going; a lost capture or a cancelled pointer ends it as a release where it was last seen. Hover picks are
  * coalesced to one per animation frame.
+ *
+ * A tool gesture only reaches hexes the user can see: a point outside the canvas (a captured drag over the
+ * sidebar) picks nothing, and its coordinates are clamped to the canvas, so a box drag never reaches past it.
+ * A press takes the keyboard focus from wherever it was (the press's default action, focusing, is suppressed),
+ * so a sidebar field commits its typing before the gesture and the shortcuts work again afterwards.
  */
 export class ViewControls {
   readonly band: RubberBand;
@@ -170,6 +175,9 @@ export class ViewControls {
     if (this.gesture !== null) return;
     const press = classifyPress(e.button, e);
     if (press === null) return;
+    // preventDefault below also stops the browser moving the focus: blur by hand, so a field commits (§8.6) first.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== document.body && focused !== this.canvas) focused.blur();
     e.preventDefault();
     try {
       this.canvas.setPointerCapture(e.pointerId);
@@ -182,7 +190,7 @@ export class ViewControls {
       return;
     }
     this.gesture = { kind: 'tool', pointerId: e.pointerId, button: press.button };
-    this.input.press({ clientX: e.clientX, clientY: e.clientY, hexId: this.view.pickAt(e.clientX, e.clientY), button: press.button });
+    this.input.press(this.toolPointer(e.clientX, e.clientY, press.button));
   };
 
   private readonly onMove = (e: PointerEvent): void => {
@@ -194,7 +202,7 @@ export class ViewControls {
     if (e.pointerId !== g.pointerId) return;
     this.last = { x: e.clientX, y: e.clientY };
     if (g.kind === 'tool') {
-      this.input.drag({ clientX: e.clientX, clientY: e.clientY, hexId: this.view.pickAt(e.clientX, e.clientY), button: g.button });
+      this.input.drag(this.toolPointer(e.clientX, e.clientY, g.button));
       return;
     }
     const dx = e.clientX - g.x;
@@ -210,7 +218,7 @@ export class ViewControls {
     const g = this.gesture;
     if (g === null || e.pointerId !== g.pointerId) return;
     this.gesture = null;
-    if (g.kind === 'tool') this.input.release({ clientX: e.clientX, clientY: e.clientY, hexId: this.view.pickAt(e.clientX, e.clientY), button: g.button });
+    if (g.kind === 'tool') this.input.release(this.toolPointer(e.clientX, e.clientY, g.button));
     this.queueHover(e.clientX, e.clientY);
   };
 
@@ -218,7 +226,7 @@ export class ViewControls {
     const g = this.gesture;
     if (g === null || e.pointerId !== g.pointerId) return;
     this.gesture = null;
-    if (g.kind === 'tool') this.input.release({ clientX: this.last.x, clientY: this.last.y, hexId: this.view.pickAt(this.last.x, this.last.y), button: g.button });
+    if (g.kind === 'tool') this.input.release(this.toolPointer(this.last.x, this.last.y, g.button));
   };
 
   private readonly onLeave = (): void => {
@@ -239,7 +247,15 @@ export class ViewControls {
     const g = this.gesture;
     if (g?.kind !== 'tool') return;
     this.gesture = null;
-    this.input.release({ clientX: x, clientY: y, hexId: this.view.pickAt(x, y), button: g.button });
+    this.input.release(this.toolPointer(x, y, g.button));
+  }
+
+  /** A tool pointer at a page point: off the model outside the canvas, and clamped to the canvas's rectangle. */
+  private toolPointer(x: number, y: number, button: ToolButton): ToolPointer {
+    const r = this.canvas.getBoundingClientRect();
+    const inside = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);
+    return { clientX: clamp(x, r.left, r.right), clientY: clamp(y, r.top, r.bottom), hexId: inside ? this.view.pickAt(x, y) : null, button };
   }
 
   /** The counter-clockwise screen angle from (x0, y0) to (x1, y1) about the canvas centre. */

@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
 import { checkMesh } from '../src/core/geometry/meshCheck';
 import { loadProject } from '../src/core/io/projectFile';
 import { readBinaryStl } from '../src/core/io/stl';
 import { readThreeMfColors } from '../src/core/io/threemfRead';
 import type { ProjectSnapshotData } from '../src/app/testHooks';
-import { PRUSA_FILES, PROJECT_FIXTURES, chooseFile, clickHex, closeToasts, downloadBytes, downloadFrom, fileMenu, hdc, level, needView, nextFrame, openApp, waitForApp } from './appHarness';
+import { PRUSA_FILES, PROJECT_FIXTURES, chooseFile, clickHex, closeToasts, downloadBytes, downloadFrom, fileMenu, hdc, hexPoint, level, needView, nextFrame, openApp, waitForApp } from './appHarness';
 
 /** A project as testHooks.project() gives it, from a Project loaded in Node. */
 function snapshotOf(text: string): ProjectSnapshotData {
@@ -118,6 +118,20 @@ test.describe('files', () => {
     await expect(page.getByTestId('message-dialog')).toContainText('broken.hexdio could not be opened: not valid JSON');
     await page.getByTestId('message-ok').click();
     expect((await hdc(page, (h) => h.project())).cols).toBe(8);
+  });
+
+  test('@smoke a core 3MF (not a PrusaSlicer project) gives colors, but the Export panel says its template is unused (D27, D28)', async ({ page }) => {
+    await openApp(page);
+    const model =
+      '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">' +
+      '<resources><basematerials id="1"><base name="Red" displaycolor="#FF0000"/><base name="Blue" displaycolor="#0000FF"/></basematerials></resources><build/></model>';
+    const bytes = zipSync({ '3D/3dmodel.model': strToU8(model) });
+    expect(await hdc(page, (h, data) => h.store.importColorBytes('core.3mf', new Uint8Array(data)), Array.from(bytes))).toBe(true);
+    const status = page.getByTestId('template-status');
+    await expect(status).toContainText('Template: core.3mf (unused: not a PrusaSlicer project)');
+    await expect(status).toHaveAttribute('title', /runs standalone/);
+    await page.getByTestId('export-3mf').click();
+    await expect(page.getByTestId('export-summary')).toContainText('is not a PrusaSlicer project');
   });
 
   test('@smoke importing colors from both PrusaSlicer projects, then Export 3MF in template mode maps the extruders', async ({ page }) => {
@@ -255,5 +269,22 @@ test.describe('files', () => {
     await expect(page.getByTestId('status-dirty')).toHaveText('Modified *');
     expect(asked).toEqual(['beforeunload']);
     await nextFrame(page);
+    // The note sits next to the hover readout, which still follows the pointer (§8.7).
+    const p = await hexPoint(page, 3, 3);
+    await page.mouse.move(p.x, p.y);
+    await expect(page.getByTestId('status-hover')).toHaveText('Hover: (3, 3) · level 0');
+    await expect(page.getByTestId('status-note')).toHaveText('Restored from autosave');
+  });
+
+  test('@smoke after a save the hover readout still shows, next to the "Saved" note (§8.7)', async ({ page }) => {
+    await openApp(page);
+    await needView(page);
+    await clickHex(page, 5, 5);
+    await hdc(page, (h) => h.store.saveProjectAs('castle'));
+    await expect(page.getByTestId('status-note')).toHaveText('Saved castle.hexdio');
+    const p = await hexPoint(page, 5, 5);
+    await page.mouse.move(p.x, p.y);
+    await expect(page.getByTestId('status-hover')).toHaveText('Hover: (5, 5) · level 1');
+    await expect(page.getByTestId('status-note')).toHaveText('Saved castle.hexdio');
   });
 });

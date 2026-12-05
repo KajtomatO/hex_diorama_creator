@@ -120,6 +120,46 @@ test.describe('editing', () => {
     await expect(groove).toHaveValue('0.5');
   });
 
+  test('@smoke a red parameter message goes when the project is replaced or another field\'s change applies (§8.6)', async ({ page }) => {
+    await openApp(page);
+    const width = page.getByTestId('param-hex_width_mm');
+    const error = page.getByTestId('param-hex_width_mm-error');
+    await width.fill('0.3');
+    await width.press('Enter');
+    await expect(error).toContainText('Groove width must be < Hex width');
+    await expect(width).toHaveValue('8');
+    // A change applied in another field clears it, as the Python panel does.
+    const height = page.getByTestId('param-hex_height_mm');
+    await height.fill('6');
+    await height.press('Enter');
+    await expect(error).toBeHidden();
+
+    await width.fill('0.3');
+    await width.press('Enter');
+    await expect(error).toBeVisible();
+    await hdc(page, (h) => void h.store.submitNewProject({ name: 'Fresh', cols: 3, rows: 3 }));
+    await expect.poll(() => hdc(page, (h) => h.project().name)).toBe('Fresh');
+    await expect(error).toBeHidden();
+  });
+
+  test('@smoke a step on an emptied number field shows the value again, as Qt does, instead of stepping from the minimum', async ({ page }) => {
+    await openApp(page);
+    const width = page.getByTestId('param-hex_width_mm');
+    const shown = await width.inputValue();
+    await width.click();
+    await width.press('Control+a');
+    await width.press('Backspace');
+    await expect(width).toHaveValue('');
+    await width.press('ArrowUp');
+    await expect(width).toHaveValue(shown);
+    expect(await hdc(page, (h) => h.project().params.hex_width_mm)).toBe(8);
+    expect(await historyState(page)).toMatchObject({ count: 0 });
+    // A typed value steps from what is typed.
+    await width.fill('9');
+    await width.press('ArrowUp');
+    await expect.poll(() => hdc(page, (h) => h.project().params.hex_width_mm)).toBe(9.5);
+  });
+
   test('view presets and Fit keep the whole model on screen', async ({ page }) => {
     await openApp(page);
     await needView(page);

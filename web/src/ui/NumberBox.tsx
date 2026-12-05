@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { formatNumber, type NumberSpec, parseNumberEntry, stepNumber } from './logic';
+import { formatNumber, type NumberSpec, parseNumberEntry, stepEntry } from './logic';
 
 export interface NumberBoxProps {
   id: string;
   /** What the box shows. */
   text: string;
+  /**
+   * The committed value, for a box bound to one: a step on typing that does not parse then drops the typing
+   * (`onRevert`) instead of stepping, as Qt does. Without it such a step starts from the range's minimum.
+   */
+  value?: number;
   spec: NumberSpec;
   /** Every keystroke. */
   onText: (text: string) => void;
@@ -34,14 +39,11 @@ export function NumberBox(props: NumberBoxProps) {
   const latest = useRef(props);
   latest.current = props;
 
-  /** The value a step starts from: what is typed when it parses, else the range's nearest end. */
-  const base = (): number => {
-    const parsed = parseNumberEntry(latest.current.text, { ...latest.current.spec, min: -Infinity, max: Infinity });
-    return 'value' in parsed ? parsed.value : latest.current.spec.min;
-  };
   const step = (direction: 1 | -1, multiplier = 1): void => {
-    const { spec: s, onStep: commit } = latest.current;
-    commit(stepNumber(base(), s, direction, multiplier));
+    const { text: typed, spec: s, value, onStep: commit, onRevert: revert } = latest.current;
+    const next = stepEntry(typed, s, direction, multiplier, value);
+    if (next === null) revert?.();
+    else commit(next);
   };
 
   // Non-passive, so the wheel over a focused box steps it instead of scrolling the sidebar.
@@ -109,7 +111,8 @@ export function NumberBox(props: NumberBoxProps) {
 /**
  * A number field bound to a value in the project (§8.6): shows the value until the user types; Enter or focus-out
  * commits the typing through `commit`, which returns the message to show in red (the field then snaps back to the
- * project's value) or null. Steps commit at once. `onDraft` reports what is typed, for a live hint.
+ * project's value) or null. Steps commit at once. `onDraft` reports what is typed, for a live hint. A change of
+ * `resetKey` (e.g. a new project, or another field's change applied) clears the message, as the Python panel does.
  */
 export function CommitNumberField(props: {
   id: string;
@@ -121,12 +124,13 @@ export function CommitNumberField(props: {
   testid?: string;
   disabled?: boolean;
   onDraft?: (value: number | null) => void;
+  resetKey?: string | number;
 }) {
-  const { id, value, spec, commit, label, unit, testid, disabled, onDraft } = props;
+  const { id, value, spec, commit, label, unit, testid, disabled, onDraft, resetKey } = props;
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // A new value from elsewhere (undo, another field) makes an old message stale.
-  useEffect(() => setError(null), [value]);
+  // A new value from elsewhere (undo, another field) or a new project makes an old message stale.
+  useEffect(() => setError(null), [value, resetKey]);
 
   const apply = (next: number): void => {
     setDraft(null);
@@ -155,6 +159,7 @@ export function CommitNumberField(props: {
       <NumberBox
         id={id}
         text={draft ?? formatNumber(value, spec.decimals)}
+        value={value}
         spec={spec}
         label={label}
         unit={unit}

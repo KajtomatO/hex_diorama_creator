@@ -41,18 +41,22 @@ export async function importFromDisk(store: Store): Promise<boolean> {
 
 /**
  * Drag and drop on the window (D38): a dropped `.hexdio` opens (guarded), a dropped `.3mf` imports its colors.
- * Only the first file of a drop counts. Returns the function that removes the listeners.
+ * Only the first file of a drop counts. Like the shortcuts, a drop does nothing while a modal is open: the
+ * store's own questions and the New Project dialog, or the UI's dialogs (`blocked()`); the browser still does not
+ * navigate to the file. Returns the function that removes the listeners.
  */
-export function installFileDrop(target: Pick<Window, 'addEventListener' | 'removeEventListener'>, store: Store): () => void {
+export function installFileDrop(target: Pick<Window, 'addEventListener' | 'removeEventListener'>, store: Store, blocked: () => boolean = () => false): () => void {
   const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const refused = (): boolean => store.dialog.value !== null || store.newProjectDialog.value || blocked();
   const over = (e: DragEvent): void => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (e.dataTransfer) e.dataTransfer.dropEffect = refused() ? 'none' : 'copy';
   };
   const drop = (e: DragEvent): void => {
     if (!hasFiles(e)) return;
     e.preventDefault();
+    if (refused()) return;
     const file = e.dataTransfer?.files[0];
     if (file) void store.openFile(file);
   };

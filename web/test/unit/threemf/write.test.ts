@@ -11,6 +11,7 @@ import {
   formatG,
   isReplacedTemplateEntry,
   quoteAttr,
+  withoutReferencesTo,
   writeThreeMf,
 } from '../../../src/core/io/threemfWrite';
 import { DISPLAY_TRIANGLE_SLOT, DISPLAY_TRIS_PER_HEX, DISPLAY_VERTS_PER_HEX, SLOT_WALL } from '../../../src/core/geometry';
@@ -168,9 +169,13 @@ describe('golden: template export from mini_test.3mf matches Python', () => {
     const src = unzipAll(mini);
     const dst = unzipAll(out.bytes);
     for (const [name, bytes] of src) {
-      if (isReplacedTemplateEntry(name)) continue;
+      if (isReplacedTemplateEntry(name) || name === '_rels/.rels') continue;
       expect(dst.get(name), name).toEqual(bytes);
     }
+    // The package relationship to the dropped thumbnail goes with it; the rest of .rels is the template's own.
+    const rels = new TextDecoder().decode(src.get('_rels/.rels'));
+    expect(rels).toContain('Target="/Metadata/thumbnail.png"');
+    expect(new TextDecoder().decode(dst.get('_rels/.rels'))).toBe(rels.replace(/\n <Relationship Target="\/Metadata\/thumbnail\.png"[^>]*\/>/, ''));
     expect(src.has('Metadata/thumbnail.png')).toBe(true);
     expect(dst.has('Metadata/thumbnail.png')).toBe(false);
     expect(dst.get('3D/3dmodel.model')).not.toEqual(src.get('3D/3dmodel.model'));
@@ -268,6 +273,36 @@ describe('modes and warnings (D7, D25, D27, D28)', () => {
     const copy = mini.slice();
     writeThreeMf(importedProject(), { template: { bytes: mini, fileName: 'mini_test.3mf' } });
     expect(mini).toEqual(copy);
+  });
+
+  it('the references to a dropped thumbnail go with it, from every .rels part and the content-type overrides', () => {
+    const dropped = new Set(['Metadata/thumbnail.png', 'Metadata/thumbnail_small.png']);
+    const text = (name: string, xml: string): string => new TextDecoder().decode(withoutReferencesTo(name, strToU8(xml), dropped));
+    const rels =
+      '<?xml version="1.0"?>\n<Relationships>\n' +
+      ' <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="model"/>\n' +
+      " <Relationship Id='rel-2' Type='thumbnail' Target='/Metadata/thumbnail.png'/>\n" +
+      ' <Relationship Id="rel-3" Target="https://example.com/Metadata/thumbnail.png" TargetMode="External" Type="x"/>\n' +
+      ' <Relationship Id="rel-4" Target="Metadata/thumbnail%5Fsmall.png" Type="x"></Relationship>\n' +
+      '</Relationships>';
+    expect(text('_rels/.rels', rels)).toBe(
+      '<?xml version="1.0"?>\n<Relationships>\n' +
+        ' <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="model"/>\n' +
+        ' <Relationship Id="rel-3" Target="https://example.com/Metadata/thumbnail.png" TargetMode="External" Type="x"/>\n' +
+        '</Relationships>',
+    );
+    // A part's own .rels resolves relative targets from the part's folder.
+    expect(text('3D/_rels/3dmodel.model.rels', '<Relationships><Relationship Target="../Metadata/thumbnail.png" Id="a" Type="t"/><Relationship Target="texture.png" Id="b" Type="t"/></Relationships>')).toBe(
+      '<Relationships><Relationship Target="texture.png" Id="b" Type="t"/></Relationships>',
+    );
+    expect(text('[Content_Types].xml', '<Types><Default Extension="png" ContentType="image/png"/><Override PartName="/Metadata/thumbnail.png" ContentType="image/png"/></Types>')).toBe(
+      '<Types><Default Extension="png" ContentType="image/png"/></Types>',
+    );
+    // Nothing to remove, or not a part that refers to others: the very same bytes.
+    const untouched = strToU8('<Relationships><Relationship Target="/3D/3dmodel.model" Id="a" Type="t"/></Relationships>');
+    expect(withoutReferencesTo('_rels/.rels', untouched, dropped)).toBe(untouched);
+    const config = strToU8('; thumbnail = Metadata/thumbnail.png');
+    expect(withoutReferencesTo('Metadata/Slic3r_PE.config', config, dropped)).toBe(config);
   });
 
   it('only Metadata/thumbnail*.png, the model and the model config are replaced entries', () => {

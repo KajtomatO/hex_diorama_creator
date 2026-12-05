@@ -7,13 +7,14 @@
  * - D18: the geometry is the display mesh's indexed layout in double precision, min Z dropped to 0, with the
  *   zero-area triangles removed (the color volumes stay open shells, as in the Python app).
  * - D25, D27: the template is used only when one is given, it is in PrusaSlicer layout and the palette holds an
- *   imported color; it is then copied entry for entry except the model, the model config and the thumbnails.
+ *   imported color; it is then copied entry for entry except the model, the model config and the thumbnails
+ *   (whose relationships and content-type overrides are dropped with them).
  * - D26, D28: the summary reports the mode actually used and the color → extruder mapping, and warns when colors
  *   share an extruder; D7: it also warns when imported colors export without a template.
  * - §13.2: a non-imported color with exactly the RGB of an imported one goes to that color's extruder before the
  *   nearest-color rule is tried.
  */
-import { strToU8 } from 'fflate';
+import { strFromU8, strToU8 } from 'fflate';
 import { DisplayMesh, DISPLAY_TRIANGLE_SLOT, DISPLAY_TRIS_PER_HEX, type DisplaySource, SLOT_FACE, SLOT_GROOVE, sizeOf, boundsOf } from '../geometry';
 import { DEFAULT_REF, INHERIT_REF, type RGB, type ReadonlyPalette, rgbToHex, sameRgb } from '../model';
 import { MODEL_ENTRY, PRUSA_CONFIG_ENTRY, PRUSA_MODEL_CONFIG_ENTRY, readThreeMfSlots } from './threemfRead';
@@ -235,6 +236,8 @@ export interface ThreeMfResult {
   readonly summary: ThreeMfSummary;
 }
 
+const CONTENT_TYPES_ENTRY = '[Content_Types].xml';
+
 const CONTENT_TYPES =
   '<?xml version="1.0" encoding="UTF-8"?>' +
   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -251,6 +254,70 @@ const RELS =
 /** Entry names of the template that are not copied: the two replaced parts, and every thumbnail (D27). */
 export function isReplacedTemplateEntry(name: string): boolean {
   return name === MODEL_ENTRY || name === PRUSA_MODEL_CONFIG_ENTRY || (name.startsWith('Metadata/thumbnail') && name.endsWith('.png'));
+}
+
+/**
+ * A copied template entry, without what refers to the `dropped` parts (D27): in a `.rels` part the Relationship
+ * elements whose internal target is one of them, in `[Content_Types].xml` the Override elements naming one. Any
+ * other entry, and one with nothing to remove, comes back as the same bytes.
+ */
+export function withoutReferencesTo(name: string, bytes: Uint8Array, dropped: ReadonlySet<string>): Uint8Array {
+  if (dropped.size === 0) return bytes;
+  let element: RegExp;
+  let names: (attributes: string) => string | null;
+  if (name === CONTENT_TYPES_ENTRY) {
+    element = elementPattern('Override');
+    names = (attributes) => {
+      const part = attributeOf(attributes, 'PartName');
+      return part === null ? null : resolvePartName(part, '');
+    };
+  } else if (name.endsWith('.rels')) {
+    // `dir/_rels/file.rels` describes `dir/file`; relative targets start from `dir/`.
+    const base = name.replace(/(^|\/)_rels\/[^/]*$/, '$1');
+    element = elementPattern('Relationship');
+    names = (attributes) => {
+      const target = attributeOf(attributes, 'Target');
+      if (target === null || attributeOf(attributes, 'TargetMode')?.toLowerCase() === 'external') return null;
+      return resolvePartName(target, base);
+    };
+  } else return bytes;
+  const text = strFromU8(bytes);
+  let removed = false;
+  const kept = text.replace(element, (match: string, attributes: string) => {
+    const part = names(attributes);
+    if (part === null || !dropped.has(part)) return match;
+    removed = true;
+    return '';
+  });
+  return removed ? strToU8(kept) : bytes;
+}
+
+/** An element with its leading white space (so its line goes too), self-closing or with a body; group 1: attributes. */
+function elementPattern(tag: string): RegExp {
+  return new RegExp(`[ \\t]*(?:\\r?\\n[ \\t]*)?<${tag}\\b((?:[^>"'/]|/(?!>)|"[^"]*"|'[^']*')*)(?:/>|>[\\s\\S]*?</${tag}\\s*>)`, 'g');
+}
+
+function attributeOf(attributes: string, attribute: string): string | null {
+  const m = new RegExp(`(?:^|\\s)${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attributes);
+  if (m === null) return null;
+  return (m[1] ?? m[2]).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+/** A part name or target as a ZIP entry name: absolute from the root, else relative to `base`; `.` and `..` resolved. */
+function resolvePartName(target: string, base: string): string {
+  let path = target.split('#')[0];
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Not percent-encoded after all: compare it as written.
+  }
+  const segments: string[] = [];
+  for (const segment of (path.startsWith('/') ? path : base + path).split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') segments.pop();
+    else segments.push(segment);
+  }
+  return segments.join('/');
 }
 
 /** Writes the colored 3MF of `source` (§11.2), reusing `options.template` when D25/D27 allow. */
@@ -323,6 +390,8 @@ export function writeThreeMf(source: ColoredExportSource, options: WriteThreeMfO
     entries = [];
     let wroteModel = false;
     let wroteConfig = false;
+    // The thumbnails go; what points at them must go too, or the package names parts it does not hold.
+    const dropped = new Set([...templateEntries.keys()].filter((n) => isReplacedTemplateEntry(n) && n !== MODEL_ENTRY && n !== PRUSA_MODEL_CONFIG_ENTRY));
     for (const [name, bytes] of templateEntries) {
       if (name === MODEL_ENTRY && !wroteModel) {
         entries.push([name, modelXml]);
@@ -330,13 +399,13 @@ export function writeThreeMf(source: ColoredExportSource, options: WriteThreeMfO
       } else if (name === PRUSA_MODEL_CONFIG_ENTRY && !wroteConfig) {
         entries.push([name, modelConfig]);
         wroteConfig = true;
-      } else if (!isReplacedTemplateEntry(name)) entries.push([name, bytes]);
+      } else if (!isReplacedTemplateEntry(name)) entries.push([name, withoutReferencesTo(name, bytes, dropped)]);
     }
     if (!wroteModel) entries.push([MODEL_ENTRY, modelXml]);
     if (!wroteConfig) entries.push([PRUSA_MODEL_CONFIG_ENTRY, modelConfig]);
   } else {
     entries = [
-      ['[Content_Types].xml', strToU8(CONTENT_TYPES)],
+      [CONTENT_TYPES_ENTRY, strToU8(CONTENT_TYPES)],
       ['_rels/.rels', strToU8(RELS)],
       [MODEL_ENTRY, modelXml],
       [PRUSA_MODEL_CONFIG_ENTRY, modelConfig],

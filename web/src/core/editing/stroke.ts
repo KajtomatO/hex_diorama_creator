@@ -104,6 +104,20 @@ export class StrokeController {
     if (hexId === null) return false;
     return add ? sel.add(hexId) : sel.remove(hexId);
   }
+
+  /**
+   * Drops an open Select gesture without applying it (the tool was switched away from Select while the button
+   * was held, §6.2). A Raise / Paint stroke has already edited what it touched, so it is ended as usual.
+   */
+  cancel(): void {
+    const s = this.stroke;
+    if (s === null) return;
+    if (s.build !== null) {
+      this.end();
+      return;
+    }
+    this.stroke = null;
+  }
 }
 
 /** The edit one hex gets in this stroke, fixed at press (D34); null for Select. Refuses a bad active color. */

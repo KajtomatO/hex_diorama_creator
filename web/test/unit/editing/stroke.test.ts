@@ -283,6 +283,25 @@ describe('select tool', () => {
     expect(ctx.history.canUndo).toBe(true);
     ctx.strokes.end();
   });
+
+  it('cancel drops a Select gesture: its release applies nothing (the tool left Select, §6.2)', () => {
+    const ctx = make();
+    ctx.strokes.begin(sel('primary'), id(1, 1));
+    ctx.strokes.cancel();
+    expect(ctx.strokes.active).toBe(false);
+    expect(ctx.strokes.end({ box: [id(0, 0), id(1, 1)] })).toBe(false);
+    expect(ctx.selection.size).toBe(0);
+  });
+
+  it('cancel ends a Raise stroke as end does: what it edited stays one undo step', () => {
+    const ctx = make();
+    ctx.strokes.begin(raise, id(1, 1));
+    ctx.strokes.enter(id(2, 1));
+    ctx.strokes.cancel();
+    expect(ctx.history.macroOpen).toBe(false);
+    expect(ctx.history.count).toBe(1);
+    expect([ctx.project.levelAt(1, 1), ctx.project.levelAt(2, 1)]).toEqual([1, 1]);
+  });
 });
 
 describe('palette click references (§6.2, §8.5)', () => {

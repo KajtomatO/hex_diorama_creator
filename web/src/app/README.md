@@ -15,8 +15,8 @@ const runtime = bootApp({ test: new URLSearchParams(location.search).get('test')
 ```
 
 `bootApp` creates the store (with the STL worker client and localStorage), the `ViewScene` and its bindings,
-copies `store.windowTitle` to `document.title` and `store.theme` to `<html data-theme>`, installs drag-and-drop
-opening on the window (D38), the `beforeunload` guard and the autosave flush (D30), and calls `store.start()`
+copies `store.windowTitle` to `document.title` and `store.theme` to `<html data-theme>`, installs the
+`beforeunload` guard and the autosave flush (D30), and calls `store.start()`
 (restores the autosave or opens the New Project dialog; not under `?test=1`). Under `?test=1` it installs
 `window.__hdc` (`testHooks.ts`) and records every download.
 
@@ -25,15 +25,18 @@ The viewport host: render a `<div>` with `position: relative` sized by the layou
 canvas, the rubber band and wires the mouse scheme (D3) and the strokes. Overlays (selection panel,
 navigation panel) can be absolutely positioned children of the same host.
 
-Keyboard shortcuts are the UI's to install, because Ctrl+O needs the UI's file chooser:
+Keyboard shortcuts and drag-and-drop opening (D38) are the UI's to install, because Ctrl+O needs the UI's file
+chooser and both must pause under the UI's own modals:
 
 ```ts
 import { installShortcuts } from '../app/shortcuts';
-import { openFromDisk } from '../app/files';
+import { installFileDrop, openFromDisk } from '../app/files';
 installShortcuts(window, store, { openFile: () => void openFromDisk(store) }, () => uiModalOpen);
+installFileDrop(window, store, () => uiModalOpen);
 ```
 
-It ignores keys while `store.dialog` or `store.newProjectDialog` is open, or while the last argument says so.
+Both ignore keys and drops while `store.dialog` or `store.newProjectDialog` is open, or while the last argument
+says so (a drop is still cancelled, so the browser does not navigate to the file).
 
 ## `Store` (`store.ts`)
 
@@ -63,7 +66,8 @@ order), `grooveRef`, `grooveColorEnabled`, `grooveColorDepthMm`, `hexCount`, `ma
 Ready-made texts (§8.6, §8.7): `hoverText` (`Hover: (c, r) · level N` / `Hover: —`), `maxHeightText`
 (`Max height: X.X mm`), `hexCountText` (`N hexes`), `dirtyText` (`Modified *` / `Saved`), `gridText`
 (`8 × 8 (fixed)`), `windowTitle`. `statusNote` (`string | null`) is a transient status line ("Restored from
-autosave", "Saved castle.hexdio", autosave failures); show it e.g. in place of the hover text while set.
+autosave", "Saved castle.hexdio", autosave failures); show it next to the hover text while set, never in its
+place (§8.7 asks for the hover readout at all times).
 
 ### Revision counters
 
@@ -79,7 +83,7 @@ that reads the project directly (e.g. a palette row) should read the matching co
 | `dialog` | `DialogRequest \| null`: `{kind: 'unsaved', projectName}` → buttons Save / Discard / Cancel → `answerUnsaved('save'\|'discard'\|'cancel')`; `{kind: 'saveAs', suggestedName}` → a file-name prompt → `answerSaveAs(name \| null)` |
 | `newProjectDialog` | `boolean`: render the §8.3 dialog; OK → `submitNewProject(opts)` returns the inline error or null (closes it); Cancel → `cancelNewProjectDialog()` |
 | `busy` | `string \| null`, e.g. `'Exporting STL…'`: disable the export buttons and show it |
-| `lastExport` | `AppMessage \| null`: the last export's summary or failure (also queued in `messages`), for the Export panel's card; cleared when the project is replaced |
+| `lastExport` | `AppMessage \| null`: the last export's summary or failure (also queued in `messages`), for the Export panel's card; cleared when the project is replaced, and not set by an export that finishes after a New or Open (its message is still queued) |
 | `theme` | `'dark' \| 'light'` (persisted as `hdc-theme`) — `setTheme`, `toggleTheme` |
 | `layout` | `{panels: {tools, colors, settings}, sidebarCollapsed}` (persisted) — `setPanelVisible(name, bool)`, `setSidebarCollapsed(bool)` |
 | `recent` | `readonly RecentProject[]` = `{fileName, projectName, savedAt, json}`, most recent first (D31) |
@@ -134,7 +138,10 @@ or middle-drag pan, Ctrl/Cmd+Shift+drag spin, wheel zoom to cursor).
   `buildTitle(BUILD)` for the version tooltip / About box.
 - `download.ts` — `saveBytes`, `downloadName`.
 - `storage.ts` — keys `hdc-theme` (read by `index.html` before the first paint), `hdc-layout`, `hdc-autosave`,
-  `hdc-recent`.
+  `hdc-recent`. Where localStorage is blocked the store runs on a `MemoryStorage` (Recent projects still work for
+  the page's life), `storageAvailable` is false, no autosave is written and `start()` queues an info message
+  saying so. An autosave that does not fit drops Recent snapshots oldest first; if it still fails, the old
+  autosave is removed so a stale project is never restored as current.
 - `strokes.ts` — `StrokeInput`, the bridge from viewport gestures to the store's `StrokeController`.
 - `testHooks.ts` — `window.__hdc` for Playwright: `hexScreenPoint(col, row)` (client coords of a hex's top
   centre), `pick(x, y)`, `level(col, row)`, `project()`, `selection()`, `dirty()`, `title()`, `status()`,

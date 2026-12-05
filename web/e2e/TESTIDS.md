@@ -65,7 +65,7 @@ app's state is read through `window.__hdc` under `?test=1` (src/app/testHooks.ts
 
 ## Status strip (src/ui/StatusStrip.tsx)
 
-`status`, `status-hover` (`Hover: (c, r) · level N` / `Hover: —`), `status-note` (shown instead of the hover text
+`status`, `status-hover` (`Hover: (c, r) · level N` / `Hover: —`), `status-note` (shown next to the hover text
 while a note such as `Saved castle.hexdio` is set), `status-max-height`, `status-hexes`, `status-dirty`
 (`Modified *` / `Saved`), `status-hint`.
 

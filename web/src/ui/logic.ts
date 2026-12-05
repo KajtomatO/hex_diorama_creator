@@ -85,6 +85,19 @@ export function stepNumber(value: number, spec: NumberSpec, direction: 1 | -1, m
   return Math.min(spec.max, Math.max(spec.min, next));
 }
 
+/**
+ * What a step (arrow key, wheel, stepper button) on a number box yields: the step from what is typed when it
+ * parses (in range or not), else, for a field bound to a `committed` value, null, which means: drop the typing and
+ * show the value again without stepping, as Qt's QDoubleSpinBox does (an emptied box plus ArrowUp shows 8.00 and
+ * stays 8). A box with no committed value (a dialog's) steps from its range's minimum.
+ */
+export function stepEntry(text: string, spec: NumberSpec, direction: 1 | -1, multiplier = 1, committed?: number): number | null {
+  const parsed = parseNumberEntry(text, { ...spec, min: -Infinity, max: Infinity });
+  if ('value' in parsed) return stepNumber(parsed.value, spec, direction, multiplier);
+  if (committed !== undefined) return null;
+  return stepNumber(spec.min, spec, direction, multiplier);
+}
+
 /** Replaces the model's parameter names in a validation message with the sidebar's labels. */
 export function humanizeMessage(message: string): string {
   let out = message;
@@ -180,6 +193,26 @@ export function messageBlocks(lines: readonly string[]): MessageBlock[] {
 /** How long an info toast stays: 6 s, plus a second per line past the second, at most 15 s. */
 export function toastMs(lines: readonly string[]): number {
   return Math.min(15_000, 6_000 + Math.max(0, lines.length - 2) * 1_000);
+}
+
+// --- export (D25, D27, D28) ------------------------------------------------------------------------------------
+
+/** How the Export panel describes the session's template: why it is unused (or null), and the line's tooltip. */
+export interface TemplateStatus {
+  readonly unused: string | null;
+  readonly title: string;
+}
+
+/**
+ * The 3MF export reuses the template only while the palette holds an imported color (D25) and the file is in
+ * PrusaSlicer layout (D27); otherwise it runs standalone, and the panel must say so rather than promise reuse.
+ */
+export function templateStatus(imported: boolean, prusaLayout: boolean): TemplateStatus {
+  if (!prusaLayout) {
+    return { unused: 'unused: not a PrusaSlicer project', title: 'Not used: the file is not a PrusaSlicer project, so the 3MF export runs standalone (D27).' };
+  }
+  if (!imported) return { unused: 'unused: no imported colors', title: 'Not used: the palette holds no imported colors (D25).' };
+  return { unused: null, title: "The colored 3MF export reuses this file's printer and extruder setup." };
 }
 
 // --- files ------------------------------------------------------------------------------------------------------

@@ -37,6 +37,36 @@ describe('Store.lastExport', () => {
     expect(store.lastExport.value!.lines[0]).toBe('Wrote Untitled.3mf');
   });
 
+  it('an STL export that finishes after a New or Open still downloads and reports, but leaves the new card empty', async () => {
+    let finish!: () => void;
+    const slow = new FakeExporter(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, stl: new ArrayBuffer(84), triangles: 0, volumeMm3: 12.5, sizeMm: [1, 2, 3], elapsedMs: 1 });
+        }),
+    );
+    const { store, downloads } = makeStore({ exporter: slow });
+    store.replaceProject(buildProject({ name: 'Old', cols: 2, rows: 2 }), null);
+    const running = store.exportStl();
+    await Promise.resolve();
+    store.replaceProject(buildProject({ name: 'Fresh', cols: 3, rows: 3 }), null);
+    finish();
+    expect(await running).toBe(true);
+    expect(downloads.map((d) => d.fileName)).toEqual(['Old.stl']);
+    expect(store.messages.value.at(-1)!.lines[0]).toBe('Wrote Old.stl');
+    expect(store.lastExport.value).toBeNull();
+  });
+
+  it('a 3MF export that finishes after a New or Open leaves the new card empty too', async () => {
+    const { store, downloads } = makeStore();
+    store.replaceProject(buildProject({ name: 'Old', cols: 2, rows: 2 }), null);
+    const running = store.export3mf();
+    store.replaceProject(buildProject({ name: 'Fresh', cols: 3, rows: 3 }), null);
+    expect(await running).toBe(true);
+    expect(downloads.map((d) => d.fileName)).toEqual(['Old.3mf']);
+    expect(store.lastExport.value).toBeNull();
+  });
+
   it('is cleared when the project is replaced', async () => {
     const { store } = makeStore({ exporter: ok });
     await store.exportStl();

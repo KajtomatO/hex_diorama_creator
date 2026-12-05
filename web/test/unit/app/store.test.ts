@@ -9,6 +9,7 @@ import { AdjustLevels } from '../../../src/core/editing';
 import { loadProject, saveProject } from '../../../src/core/io/projectFile';
 import { listZip } from '../../../src/core/io/zip';
 import { readThreeMfColors } from '../../../src/core/io/threemfRead';
+import { writeThreeMf } from '../../../src/core/io/threemfWrite';
 import { DEFAULT_PARAMETERS, DEFAULT_REF, Project, hexId } from '../../../src/core/model';
 import { exportStl } from '../../../src/workers/exportJob';
 import { loadManifold } from '../../fixtures/geometry/helpers';
@@ -369,6 +370,45 @@ describe('save and Save As (§8.8)', () => {
     expect(store.dirty.value).toBe(true);
     expect(store.messages.value.at(-1)).toMatchObject({ kind: 'error', title: 'Save failed' });
   });
+
+  it('D13: saving while a stroke is held closes it first, so the clean position is the state saved', async () => {
+    const { store, text } = makeStore();
+    const raise = { tool: 'raise', button: 'primary', paintWalls: false, activeRef: DEFAULT_REF } as const;
+    store.strokes.begin(raise, 5);
+    expect(await store.saveProjectAs('x')).toBe(true);
+    expect(store.strokes.active).toBe(false);
+    expect(loadProject(text()).project.level(5)).toBe(1);
+    expect(store.dirty.value).toBe(false);
+    // The rest of the drag edits nothing, and its release is a no-op.
+    store.strokes.enter(6);
+    expect(store.strokes.end()).toBe(false);
+    expect(store.project.value.level(6)).toBe(0);
+    expect(store.dirty.value).toBe(false);
+    // Undo leaves the saved state, so the project is modified again (it was clean at a state it is not in).
+    store.undo();
+    expect(store.project.value.level(5)).toBe(0);
+    expect(store.dirty.value).toBe(true);
+    store.redo();
+    expect(store.dirty.value).toBe(false);
+  });
+
+  it('a Select gesture held during a save is left alone: it has nothing to save', async () => {
+    const { store } = makeStore();
+    store.setTool('select');
+    store.strokes.begin({ tool: 'select', button: 'primary', paintWalls: false, activeRef: DEFAULT_REF }, 5);
+    expect(await store.saveProjectAs('x')).toBe(true);
+    expect(store.selection.size).toBe(0);
+    expect(store.strokes.end()).toBe(true);
+    expect(store.selection.values()).toEqual([5]);
+  });
+
+  it('§8.7: the note after a save sits next to the hover readout, which keeps following the pointer', async () => {
+    const { store } = makeStore();
+    await store.saveProjectAs('a');
+    store.setHover(6);
+    expect(store.statusNote.value).toBe('Saved a.hexdio');
+    expect(store.hoverText.value).toBe('Hover: (0, 6) · level 0');
+  });
 });
 
 describe('recent projects (D31)', () => {
@@ -401,6 +441,24 @@ describe('recent projects (D31)', () => {
     expect(third.recent.value).toEqual([]);
     expect(third.messages.value.at(-1)!.title).toBe('Open failed');
     expect(await third.openRecent('missing.hexdio')).toBe(false);
+  });
+
+  it('with storage blocked the list still grows for the session (page memory), and launch says nothing is kept', async () => {
+    const { store } = makeStore({ storage: null });
+    for (const name of ['a', 'b', 'c']) await store.openFile(fileOf(`${name}.hexdio`, saveProject(makeProject())));
+    expect(store.recent.value.map((r) => r.fileName)).toEqual(['c.hexdio', 'b.hexdio', 'a.hexdio']);
+    store.forgetRecent('b.hexdio');
+    expect(store.recent.value.map((r) => r.fileName)).toEqual(['c.hexdio', 'a.hexdio']);
+    expect(await store.openRecent('a.hexdio')).toBe(true);
+    expect(store.storageAvailable).toBe(false);
+    expect(store.start({ offerNewProject: false })).toBe(false);
+    expect(store.messages.value.at(-1)).toMatchObject({ kind: 'info', title: 'Browser storage is blocked' });
+  });
+
+  it('launch with working storage queues no such message', () => {
+    const { store } = makeStore();
+    store.start({ offerNewProject: false });
+    expect(store.messages.value).toEqual([]);
   });
 });
 
@@ -697,6 +755,49 @@ describe('import colors (§11.3, D7, D21, D22, D25)', () => {
     expect(store.messages.value.at(-1)!.lines[0]).toMatch(/nothing changed/);
   });
 
+  it('§13.2: undoing a second import brings back the first file as the template, so its pins export on its extruders', () => {
+    const { store } = makeStore();
+    const a = makeZip({ 'Metadata/Slic3r_PE.config': 'extruder_colour = #FF0000;#0000FF\n' });
+    const b = makeZip({ 'Metadata/Slic3r_PE.config': 'extruder_colour = #0000FF;#00FF00\n' });
+    expect(store.importColorBytes('a.3mf', a)).toBe(true);
+    const red = store.paletteColors.value.find((c) => c.rgb.join(',') === '255,0,0')!;
+    store.clickPaletteRow(red.id);
+    store.strokes.begin({ tool: 'paint', button: 'primary', paintWalls: false, activeRef: store.activeRef.value }, 0);
+    store.strokes.end();
+    expect(store.importColorBytes('b.3mf', b)).toBe(true);
+    expect(store.template.value?.fileName).toBe('b.3mf');
+    expect(store.undoLabel.value).toBe('Import colors');
+
+    store.undo();
+    expect(store.template.value?.fileName).toBe('a.3mf');
+    const pinned = store.paletteColors.value.filter((c) => c.importIndex !== undefined).map((c) => [c.rgb.join(','), c.importIndex]);
+    expect(pinned).toEqual([
+      ['255,0,0', 0],
+      ['0,0,255', 1],
+    ]);
+    // The export puts red on extruder 1 of a.3mf, which is red there.
+    const { summary } = writeThreeMf(store.project.value, { template: store.template.value });
+    expect(summary.mode).toBe('template');
+    expect(summary.mapping.find((m) => m.rgb.join(',') === '255,0,0')?.extruder).toBe(1);
+
+    store.redo();
+    expect(store.template.value?.fileName).toBe('b.3mf');
+    // Undoing the first import too goes back to no template.
+    store.undo();
+    store.undo();
+    store.undo();
+    expect(store.template.value).toBeNull();
+  });
+
+  it('an import that changes nothing still makes its file the template (its pins match it already)', () => {
+    const { store } = makeStore();
+    const a = makeZip({ 'Metadata/Slic3r_PE.config': 'extruder_colour = #FF0000;#0000FF\n' });
+    store.importColorBytes('a.3mf', a);
+    expect(store.importColorBytes('a2.3mf', a)).toBe(false);
+    expect(store.history.count).toBe(1);
+    expect(store.template.value?.fileName).toBe('a2.3mf');
+  });
+
   it('an import ends an open stroke first, so it is a step of its own', () => {
     const { store } = makeStore();
     store.strokes.begin({ tool: 'raise', button: 'primary', paintWalls: false, activeRef: DEFAULT_REF }, 0);
@@ -905,6 +1006,38 @@ describe('autosave and restore (D30)', () => {
     edit(store);
     timers.advance(AUTOSAVE_DELAY_MS);
     expect(store.statusNote.value).toMatch(/Autosave failed/);
+  });
+
+  it('an autosave that does not fit takes the room of Recent snapshots, oldest first', async () => {
+    const storage = new MemoryStorage();
+    const { store, timers } = makeStore({}, storage);
+    for (const name of ['a', 'b', 'c']) await store.openFile(fileOf(`${name}.hexdio`, saveProject(makeProject())));
+    timers.advance(AUTOSAVE_DELAY_MS);
+    const used = [AUTOSAVE_KEY, RECENT_KEY, THEME_KEY, LAYOUT_KEY].reduce((n, k) => n + (storage.getItem(k)?.length ?? 0), 0);
+    // The same autosave again no longer fits by one character: the oldest snapshot gives up its room.
+    storage.quota = used - 1;
+    expect(store.writeAutosave()).toBe(true);
+    expect(store.statusNote.value).toBeNull();
+    expect(store.recent.value.map((r) => r.fileName)).toEqual(['c.hexdio', 'b.hexdio']);
+    expect(JSON.parse(storage.getItem(RECENT_KEY)!).map((r: { fileName: string }) => r.fileName)).toEqual(['c.hexdio', 'b.hexdio']);
+    expect(JSON.parse(storage.getItem(AUTOSAVE_KEY)!).fileName).toBe('c.hexdio');
+  });
+
+  it('an autosave that still does not fit removes the old one, so an older project is never restored as current', async () => {
+    const storage = new MemoryStorage();
+    const first = makeStore({}, storage);
+    await first.store.openFile(fileOf('small.hexdio', saveProject(makeProject())));
+    first.timers.advance(AUTOSAVE_DELAY_MS);
+    expect(storage.getItem(AUTOSAVE_KEY)).not.toBeNull();
+    storage.quota = 200;
+    await first.store.openFile(fileOf('big.hexdio', saveProject(Project.create({ name: 'Big', cols: 20, rows: 20 }))));
+    first.timers.advance(AUTOSAVE_DELAY_MS);
+    expect(first.store.statusNote.value).toMatch(/Autosave failed/);
+    expect(storage.getItem(AUTOSAVE_KEY)).toBeNull();
+
+    const { store } = makeStore({}, storage);
+    expect(store.start({ offerNewProject: false })).toBe(false);
+    expect(store.project.value.name).not.toBe('Test');
   });
 
   it('with storage blocked nothing is scheduled', () => {

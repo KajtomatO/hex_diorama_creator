@@ -1,6 +1,8 @@
 import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import {
+  type Command,
   type EditContext,
+  type ImportMergeResult,
   AddColor,
   ChangeParameter,
   MoveColor,
@@ -58,7 +60,7 @@ import {
   threeMfSummaryText,
   windowTitle,
 } from './format';
-import { AppStorage, type KeyValueStorage, type Layout, type RecentProject, type Theme, browserStorage } from './storage';
+import { AppStorage, type KeyValueStorage, type Layout, MemoryStorage, type RecentProject, type Theme, browserStorage } from './storage';
 
 /** What the store runs the STL export with: the real worker client (workers/exportClient.ts) or a test double. */
 export interface StlExporter {
@@ -83,7 +85,7 @@ export const realTimers: Timers = {
 
 /** Everything the store needs from outside; each has a browser default, and the tests pass their own. */
 export interface StoreDeps {
-  /** Browser storage; default localStorage, or nothing where it is blocked. */
+  /** Browser storage; default localStorage. Null where it is blocked: the session then keeps its state in memory. */
   readonly storage?: KeyValueStorage | null;
   /** Default: none, so exportStl reports that the export cannot run. main.tsx passes the worker client. */
   readonly exporter?: StlExporter | null;
@@ -152,7 +154,10 @@ export class Store {
   readonly paintWalls = signal(false);
   /** The palette row that is selected, by color id: the active color. Falls back to position 0 when removed. */
   readonly activeColorId: Signal<number>;
-  /** The 3MF colors were last imported from, for the colored export (D7: this session only; D25). */
+  /**
+   * The 3MF colors were last imported from, for the colored export (D7: this session only; D25). Switching it is
+   * part of the import's undo step, so undoing an import brings back the template in effect before it.
+   */
   readonly template = signal<ThreeMfTemplate | null>(null);
   /** The hex under the pointer, refreshed when its level changes (D20). */
   readonly hover = signal<HoverInfo | null>(null);
@@ -169,7 +174,10 @@ export class Store {
   readonly newProjectDialog = signal(false);
   /** What runs, e.g. "Exporting STL…", or null; the UI disables the export buttons meanwhile. */
   readonly busy = signal<string | null>(null);
-  /** A short note for the status bar, e.g. "Restored from autosave"; cleared by the next edit. */
+  /**
+   * A short note for the status bar, e.g. "Restored from autosave", shown next to the hover readout (never in
+   * its place, §8.7); cleared by the next edit.
+   */
   readonly statusNote = signal<string | null>(null);
   /**
    * The outcome of the last STL or 3MF export of the project on screen (summary or failure), for the Export
@@ -224,6 +232,8 @@ export class Store {
   readonly windowTitle: ReadonlySignal<string>;
 
   private readonly storage: AppStorage;
+  /** Whether the storage outlives the page; where it is blocked the store runs on a {@link MemoryStorage}. */
+  private readonly persistent: boolean;
   private readonly exporter: StlExporter | null;
   private readonly save: SaveBytes;
   private readonly timers: Timers;
@@ -241,7 +251,10 @@ export class Store {
   private opens = 0;
 
   constructor(deps: StoreDeps = {}) {
-    this.storage = new AppStorage(deps.storage === undefined ? browserStorage() : deps.storage);
+    const backing = deps.storage === undefined ? browserStorage() : deps.storage;
+    this.persistent = backing !== null;
+    // Blocked storage falls back to page memory, so Recent projects and the rest still work for the session.
+    this.storage = new AppStorage(backing ?? new MemoryStorage());
     this.exporter = deps.exporter ?? null;
     this.save = deps.save ?? saveBytes;
     this.timers = deps.timers ?? realTimers;
@@ -294,9 +307,9 @@ export class Store {
     return { project: this.project.value, history: this.history, selection: this.selection };
   }
 
-  /** True when the browser keeps nothing between visits (storage blocked). */
+  /** False when the browser keeps nothing between visits (storage blocked). */
   get storageAvailable(): boolean {
-    return this.storage.available;
+    return this.persistent;
   }
 
   // --- launch (D30) -----------------------------------------------------------------------------------------
@@ -306,6 +319,13 @@ export class Store {
    * project and, with `offerNewProject`, opens the New Project dialog (§8.3, D30). Returns whether it restored.
    */
   start(options: { offerNewProject?: boolean } = {}): boolean {
+    if (!this.persistent) {
+      this.notify({
+        kind: 'info',
+        title: 'Browser storage is blocked',
+        lines: ['Autosave is off, and Recent projects last only while this page stays open.'],
+      });
+    }
     if (this.restoreAutosave()) return true;
     if (options.offerNewProject ?? true) this.newProjectDialog.value = true;
     return false;
@@ -501,6 +521,9 @@ export class Store {
   }
 
   private writeProject(fileName: string): boolean {
+    // A Raise / Paint stroke still held is closed first, so the file and the clean position (D13) both hold the
+    // stroke so far as one step; the rest of the drag then edits nothing. A Select gesture has nothing to save.
+    if (this.strokes.active && this.strokes.options?.tool !== 'select') this.strokes.end();
     const project = this.project.value;
     try {
       this.save(fileName, new TextEncoder().encode(saveProject(project)), 'application/json');
@@ -541,18 +564,19 @@ export class Store {
       return false;
     }
     this.busy.value = 'Exporting STL…';
+    const revision = this.projectRevision.value;
     try {
       // The request copies the levels now, so edits made while the worker runs do not reach this export.
       const result = await this.exporter.export(project);
       if (!result.ok) {
-        this.reportExport(stlFailure(result));
+        this.reportExport(stlFailure(result), revision);
         return false;
       }
       this.save(fileName, new Uint8Array(result.stl), 'model/stl');
-      this.reportExport(stlSummary(fileName, result));
+      this.reportExport(stlSummary(fileName, result), revision);
       return true;
     } catch (error) {
-      this.reportExport({ kind: 'error', title: 'Export failed', lines: [messageOf(error), 'No STL was written.'] });
+      this.reportExport({ kind: 'error', title: 'Export failed', lines: [messageOf(error), 'No STL was written.'] }, revision);
       return false;
     } finally {
       this.busy.value = null;
@@ -568,15 +592,18 @@ export class Store {
     const project = this.project.value;
     const fileName = downloadName(project.name, '.3mf');
     this.busy.value = 'Exporting 3MF…';
+    const revision = this.projectRevision.value;
+    // The template in effect when the export was asked for, even if a New or Open comes during the pause.
+    const template = this.template.value;
     try {
       // Let the UI paint the busy state: the writer runs on this thread (about 1 s for 50×50).
       await this.pause();
-      const { bytes, summary } = writeThreeMf(project, { template: this.template.value });
+      const { bytes, summary } = writeThreeMf(project, { template });
       this.save(fileName, bytes, 'model/3mf');
-      this.reportExport(threeMfSummaryText(fileName, summary, project.hexCount));
+      this.reportExport(threeMfSummaryText(fileName, summary, project.hexCount), revision);
       return true;
     } catch (error) {
-      this.reportExport({ kind: 'error', title: 'Export failed', lines: [messageOf(error), 'No 3MF was written.'] });
+      this.reportExport({ kind: 'error', title: 'Export failed', lines: [messageOf(error), 'No 3MF was written.'] }, revision);
       return false;
     } finally {
       this.busy.value = null;
@@ -614,8 +641,19 @@ export class Store {
     }
     // The merge is its own macro: a stroke still open would swallow it.
     if (this.strokes.active) this.strokes.end();
-    const result = mergeImportedColors(this.project.value, this.history, colors);
-    this.template.value = { bytes, fileName };
+    const next: ThreeMfTemplate = { bytes, fileName };
+    let result: ImportMergeResult;
+    this.history.beginMacro('Import colors');
+    try {
+      result = mergeImportedColors(this.project.value, this.history, colors);
+      // The template switch is part of the step (§13.2, D25): undo brings back the file the restored pins
+      // come from, so they never export onto another file's extruders.
+      if (result.changed) this.history.push(new SetTemplate(this.template, next));
+    } finally {
+      this.history.endMacro();
+    }
+    // Nothing to undo: every pin already matches the new file's slots.
+    if (!result.changed) this.template.value = next;
     this.notify(importSummary(fileName, result, isPrusaLayout(bytes)));
     return result.changed;
   }
@@ -633,10 +671,14 @@ export class Store {
 
   // --- tools (§6.2, D10) ------------------------------------------------------------------------------------
 
-  /** Switches the tool; leaving Select clears the selection (§6.2). */
+  /**
+   * Switches the tool; leaving Select clears the selection (§6.2), and drops a Select click or box drag still
+   * held, so its release adds nothing. A Raise / Paint stroke under way keeps its tool to the release (D34).
+   */
   setTool(tool: StrokeTool): void {
     if (tool === this.tool.value) return;
     batch(() => {
+      if (this.strokes.options?.tool === 'select') this.strokes.cancel();
       if (this.tool.value === 'select') this.selection.clear();
       this.tool.value = tool;
     });
@@ -807,10 +849,13 @@ export class Store {
     return id;
   }
 
-  /** Queues an export's summary or failure and keeps it as {@link lastExport}. */
-  private reportExport(message: MessageText): number {
+  /**
+   * Queues an export's summary or failure and keeps it as {@link lastExport}, unless the project was replaced while
+   * the export ran (`revision` is {@link projectRevision} when it started): the card belongs to the project on screen.
+   */
+  private reportExport(message: MessageText, revision: number = this.projectRevision.value): number {
     const id = this.notify(message);
-    this.lastExport.value = { ...message, id };
+    if (revision === this.projectRevision.value) this.lastExport.value = { ...message, id };
     return id;
   }
 
@@ -834,19 +879,29 @@ export class Store {
       this.timers.clear(this.autosaveTimer);
       this.autosaveTimer = null;
     }
-    if (!this.storage.available) return false;
-    const ok = this.storage.writeAutosave({
+    if (!this.persistent) return false;
+    const autosave = {
       json: saveProject(this.project.value, { compact: true }),
       fileName: this.fileName.value,
       dirty: this.dirty.value,
       savedAt: this.now().toISOString(),
-    });
-    if (!ok) this.statusNote.value = 'Autosave failed: browser storage is full or blocked';
+    };
+    let ok = this.storage.writeAutosave(autosave);
+    // The project on screen matters more than old snapshots: Recent projects gives up room, oldest first.
+    while (!ok && this.recent.value.length > 0) {
+      this.recent.value = this.storage.setRecent(this.recent.value.slice(0, -1));
+      ok = this.storage.writeAutosave(autosave);
+    }
+    if (!ok) {
+      // An older autosave left in place would be restored on the next launch as if it were this project.
+      this.storage.clearAutosave();
+      this.statusNote.value = 'Autosave failed: browser storage is full or blocked';
+    }
     return ok;
   }
 
   private scheduleAutosave(): void {
-    if (!this.storage.available) return;
+    if (!this.persistent) return;
     if (this.autosaveTimer !== null) this.timers.clear(this.autosaveTimer);
     this.autosaveTimer = this.timers.set(() => {
       this.autosaveTimer = null;
@@ -931,6 +986,31 @@ export class Store {
   /** One macrotask, so the UI can paint before a long synchronous job. */
   private pause(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/** Switches the session's export template, as a step of an import (§13.2, D25); undo restores the previous one. */
+class SetTemplate implements Command {
+  readonly label = 'Import colors';
+  private readonly previous: ThreeMfTemplate | null;
+
+  constructor(
+    private readonly target: Signal<ThreeMfTemplate | null>,
+    private readonly next: ThreeMfTemplate,
+  ) {
+    this.previous = target.value;
+  }
+
+  redo(): void {
+    this.target.value = this.next;
+  }
+
+  undo(): void {
+    this.target.value = this.previous;
+  }
+
+  isNoop(): boolean {
+    return this.previous === this.next;
   }
 }
 

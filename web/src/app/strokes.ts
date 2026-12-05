@@ -59,6 +59,12 @@ export class StrokeInput implements ToolInput {
       this.store.strokes.enter(pointer.hexId);
       return;
     }
+    // The tool left Select while the button was held: the gesture was dropped, so no band either.
+    if (!this.store.strokes.active) {
+      if (press.boxing) this.view.hideBand();
+      press.boxing = false;
+      return;
+    }
     if (!press.boxing && isDrag(pointer.clientX - press.x, pointer.clientY - press.y)) press.boxing = true;
     if (press.boxing) this.view.showBand(press.x, press.y, pointer.clientX, pointer.clientY);
   }
@@ -74,6 +80,7 @@ export class StrokeInput implements ToolInput {
     }
     if (press.boxing) {
       this.view.hideBand();
+      if (!this.store.strokes.active) return;
       const box = boxSelect(this.view.projectCentroids(), { x: press.x, y: press.y }, { x: pointer.clientX, y: pointer.clientY });
       this.store.strokes.end({ box });
       return;

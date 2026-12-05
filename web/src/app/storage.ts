@@ -183,6 +183,11 @@ export class AppStorage {
     return this.writeRecent(this.readRecent().filter((e) => e.fileName !== fileName));
   }
 
+  /** Stores `list` as the whole of Recent projects (trimmed to fit, as {@link addRecent}); returns it as stored. */
+  setRecent(list: readonly RecentProject[]): RecentProject[] {
+    return this.writeRecent(list.slice(0, MAX_RECENT));
+  }
+
   private writeRecent(list: RecentProject[]): RecentProject[] {
     if (this.backing === null) return list;
     for (let n = list.length; n >= 0; n--) {

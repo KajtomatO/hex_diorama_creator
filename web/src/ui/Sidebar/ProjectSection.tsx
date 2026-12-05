@@ -56,6 +56,8 @@ export function ProjectSection() {
   const project = store.project.value;
   const groove = project.palette.rgbOf(store.grooveRef.value);
   const grooveColor = project.palette.find(project.palette.resolveId(store.grooveRef.value));
+  // §8.6: a red message goes once the project is replaced or any parameter change is applied (settings_panel.py).
+  const resetKey = `${store.projectRevision.value}:${store.paramsRevision.value}`;
 
   return (
     <div class="project">
@@ -78,6 +80,7 @@ export function ProjectSection() {
               return refused === null ? null : humanizeMessage(refused);
             }}
             onDraft={field.name === 'hex_width_mm' ? setWidthDraft : undefined}
+            resetKey={resetKey}
           />
           {field.name === 'hex_width_mm' ? (
             <p class="hint scale" data-testid="scale-note">
@@ -120,6 +123,7 @@ export function ProjectSection() {
           spec={SPILL_SPEC}
           disabled={!grooveOn}
           commit={(v) => store.setGrooveColorDepth(v)}
+          resetKey={resetKey}
         />
       </div>
     </div>

@@ -1,7 +1,9 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useMemo } from 'preact/hooks';
 import { importFromDisk } from '../app/files';
+import { isPrusaLayout } from '../core/io/threemfRead';
 import { useStore } from './context';
 import { Cross, Download, Palette } from './icons';
+import { templateStatus } from './logic';
 import { MessageBody } from './MessageBody';
 
 /**
@@ -16,6 +18,8 @@ export function ExportBox() {
   const template = store.template.value;
   const last = store.lastExport.value;
   const imported = store.paletteColors.value.some((c) => c.source === 'imported');
+  const prusaLayout = useMemo(() => (template ? isPrusaLayout(template.bytes) : false), [template]);
+  const status = templateStatus(imported, prusaLayout);
   // A summary shown here needs no toast as well; warnings and errors keep their dialog, as they must be read.
   useEffect(() => {
     if (last?.kind === 'info') store.dismissMessage(last.id);
@@ -40,9 +44,9 @@ export function ExportBox() {
         </button>
       </div>
       {template ? (
-        <p class="template-line" data-testid="template-status" title={imported ? 'The colored 3MF export reuses this file\'s printer and extruder setup.' : 'Not used: the palette holds no imported colors (D25).'}>
+        <p class="template-line" data-testid="template-status" title={status.title}>
           Template: <b>{template.fileName}</b>
-          {imported ? null : <span class="muted"> (unused: no imported colors)</span>}
+          {status.unused === null ? null : <span class="muted"> ({status.unused})</span>}
         </p>
       ) : null}
       {busy ? (

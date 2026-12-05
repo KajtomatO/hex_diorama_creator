@@ -223,4 +223,41 @@ describe('select (§6.3)', () => {
     store.setTool('paint');
     expect(store.selectionCount.value).toBe(0);
   });
+
+  it('switching away from Select (keys 1/2) while a click is held drops the click: nothing is selected (§6.2)', () => {
+    const { store, input, id } = setup();
+    store.setTool('select');
+    input.press(at(id(3, 3)));
+    store.setTool('raise');
+    expect(store.strokes.active).toBe(false);
+    input.release(at(id(3, 3)));
+    expect(store.selection.size).toBe(0);
+    // Nothing was raised either: the gesture began as a Select one (D34).
+    expect(store.project.value.levelAt(3, 3)).toBe(0);
+    expect(store.history.count).toBe(0);
+  });
+
+  it('switching away from Select during a box drag drops the box and hides the band', () => {
+    const { store, input, view } = setup();
+    view.points = grid(store);
+    store.setTool('select');
+    input.press(at(null, 10, 10));
+    input.drag(at(null, 30, 25));
+    expect(view.band).not.toBeNull();
+    store.setTool('paint');
+    input.drag(at(null, 40, 40));
+    expect(view.band).toBeNull();
+    input.release(at(null, 40, 40));
+    expect(store.selection.size).toBe(0);
+  });
+
+  it('switching tool during a Raise stroke keeps the stroke to its release (D34)', () => {
+    const { store, input, id } = setup();
+    input.press(at(id(0, 0)));
+    store.setTool('paint');
+    input.drag(at(id(1, 0)));
+    input.release(at(id(1, 0)));
+    expect([store.project.value.levelAt(0, 0), store.project.value.levelAt(1, 0)]).toEqual([1, 1]);
+    expect(store.history.count).toBe(1);
+  });
 });

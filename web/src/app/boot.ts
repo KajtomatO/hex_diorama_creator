@@ -3,7 +3,6 @@ import { ViewControls } from '../view/controls';
 import { ViewScene } from '../view/scene';
 import { StlExportClient } from '../workers/exportClient';
 import { type SaveBytes, saveBytes } from './download';
-import { installFileDrop } from './files';
 import { Store, type StoreDeps } from './store';
 import { StrokeInput } from './strokes';
 import { type RecordedDownload, installTestHooks } from './testHooks';
@@ -38,8 +37,9 @@ export interface AppRuntime {
 
 /**
  * Starts the app: the store (with the STL worker client and browser storage), the 3D view if WebGL works, the
- * bindings between them, the document title and theme, drag-and-drop opening (D38), the unload guard and autosave
- * flush (D30), and the launch restore or New Project offer. The UI then renders against `store` and mounts `view`.
+ * bindings between them, the document title and theme, the unload guard and autosave flush (D30), and the launch
+ * restore or New Project offer. The UI then renders against `store` and mounts `view`, and installs the shortcuts
+ * and drag-and-drop opening (D33, D38), which pause while one of its modals is open.
  */
 export function bootApp(options: BootOptions = {}): AppRuntime {
   const test = options.test ?? false;
@@ -95,7 +95,6 @@ export function bootApp(options: BootOptions = {}): AppRuntime {
     viewError = `The 3D view could not start: ${why}. Editing in the viewport needs WebGL; files can still be opened, saved and exported.`;
   }
 
-  installFileDrop(window, store);
   window.addEventListener('beforeunload', (e) => {
     store.flushAutosave();
     if (store.dirty.value) {

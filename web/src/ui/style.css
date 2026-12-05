@@ -1416,11 +1416,17 @@ input.text:focus-visible {
 
 .toasts {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
+  right: 0;
+  bottom: 0;
   z-index: 3;
-  width: 320px;
-  max-width: calc(100% - 28px);
+  /* 320px of toasts 14px in from the edges; the padding keeps their shadows inside the scroll box. */
+  width: 348px;
+  max-width: 100%;
+  padding: 14px;
+  /* Below the navigation panel (Viewport.tsx sets --nav-bottom); more toasts than fit scroll. */
+  max-height: calc(100% - var(--nav-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;

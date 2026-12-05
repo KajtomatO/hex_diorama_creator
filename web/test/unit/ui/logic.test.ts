@@ -17,6 +17,8 @@ import {
   parseNumberEntry,
   roundTo,
   shortcutList,
+  stepEntry,
+  templateStatus,
   stepNumber,
   toastMs,
   toolHint,
@@ -83,6 +85,24 @@ describe('stepNumber (§8.6: steps 0.5 for sizes, 0.1 for the groove; stepping c
     expect(stepNumber(5, mm, 1, 10)).toBe(10);
     expect(stepNumber(9999, LEVEL_SPEC, 1)).toBe(9999);
     expect(stepNumber(0, LEVEL_SPEC, -1)).toBe(0);
+  });
+});
+
+describe('stepEntry (a step on what is typed, §8.6, as Qt\'s spin boxes)', () => {
+  it('steps from the typing when it parses, even out of range', () => {
+    expect(stepEntry('9', mm, 1, 1, 8)).toBe(9.5);
+    expect(stepEntry('9,5', mm, -1, 10, 8)).toBe(4.5);
+    expect(stepEntry('5000', mm, -1, 1, 8)).toBe(1000);
+  });
+
+  it('a field bound to a value drops typing that does not parse instead of stepping from the minimum (8 stays 8)', () => {
+    expect(stepEntry('', mm, 1, 1, 8)).toBeNull();
+    expect(stepEntry('abc', mm, -1, 1, 8)).toBeNull();
+  });
+
+  it('a box with no committed value (a dialog\'s) steps from the minimum', () => {
+    expect(stepEntry('', LEVEL_SPEC, 1)).toBe(1);
+    expect(stepEntry('', mm, -1)).toBe(mm.min);
   });
 });
 
@@ -195,5 +215,16 @@ describe('ageText (Recent projects, D31)', () => {
     expect(ageText('2026-12-02T12:00:00Z', now)).toBe('3 d ago');
     expect(ageText('2026-10-01T12:00:00Z', now)).toBe('2026-10-01');
     expect(ageText('not a date', now)).toBe('');
+  });
+});
+
+describe('templateStatus (Export panel, D25, D27, D28)', () => {
+  it('promises reuse only when the export will reuse the file', () => {
+    expect(templateStatus(true, true).unused).toBeNull();
+    expect(templateStatus(true, true).title).toMatch(/reuses this file's printer/);
+    expect(templateStatus(false, true).unused).toBe('unused: no imported colors');
+    // A core 3MF with base materials gives colors, but the export runs standalone (D27).
+    expect(templateStatus(true, false)).toEqual({ unused: 'unused: not a PrusaSlicer project', title: expect.stringMatching(/runs standalone/) });
+    expect(templateStatus(false, false).unused).toBe('unused: not a PrusaSlicer project');
   });
 });
